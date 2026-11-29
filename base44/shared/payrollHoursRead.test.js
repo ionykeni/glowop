@@ -16,7 +16,7 @@ function client(role, { active = true, signedIn = true } = {}) {
     PayrollHoursArrangement: { filter: async () => ({ items: [], has_more: false }) },
     EmploymentArrangement: { filter: async () => ({ items: [{ id: 'e1', worker_profile_id: '1234567890abcdef12345678', status: 'ACTIVE',
       effective_from: '2026-01-01', compensation_type: 'MONTHLY', monthly_salary: 98765, holiday_calendar: 'ISRAEL_JEWISH',
-      legal_framework: 'IL_HOURS_OF_WORK_AND_REST_LAW', overtime_review_status: 'STATUTORY_RULES_APPLY' }], has_more: false }) },
+      legal_framework: 'IL_HOURS_OF_WORK_AND_REST_LAW', overtime_review_status: 'STATUTORY_RULES_APPLY', weekly_rest_day: 'SATURDAY' }], has_more: false }) },
   }, { get(target, key) { reads.push(key); return target[key]; } });
   return { reads, auth: { me: async () => signedIn ? { email, role: 'admin' } : null }, asServiceRole: { entities } };
 }

@@ -32,25 +32,48 @@ export function validateArrangement(input) {
   }
   if (a.compensation_type === 'DAILY') out.daily_work_definition = text(a.daily_work_definition, 300);
   if (a.compensation_type === 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT') {
-    if (!GLOBAL_REVIEW.includes(a.global_overtime_review_status)) return fail('יש לבחור סטטוס בדיקה לרכיב השעות הנוספות הגלובליות');
-    out.global_overtime_review_status = a.global_overtime_review_status;
+    out.global_overtime_review_status = GLOBAL_REVIEW.includes(a.global_overtime_review_status) ? a.global_overtime_review_status : 'REQUIRES_REVIEW';
   }
-  if (![5, 6].includes(a.workweek_days)) return fail('יש לבחור שבוע עבודה של 5 או 6 ימים');
-  if (!REST_DAYS.includes(a.weekly_rest_day)) return fail('יש לבחור יום מנוחה שבועי');
-  if (!HOLIDAY_CALENDARS.includes(a.holiday_calendar)) return fail('יש לבחור לוח חגים');
-  if (!LEGAL_FRAMEWORKS.includes(a.legal_framework)) return fail('יש לבחור מסגרת משפטית/ענפית');
-  if (!OVERTIME_REVIEW.includes(a.overtime_review_status)) return fail('יש לבחור סטטוס הסדר שעות נוספות');
-  Object.assign(out, { workweek_days: a.workweek_days, weekly_rest_day: a.weekly_rest_day, holiday_calendar: a.holiday_calendar,
-    legal_framework: a.legal_framework, overtime_review_status: a.overtime_review_status,
+  // Advanced legal settings are optional in the simplified form. Anything left empty is stored as an explicit
+  // "requires review" (never a guessed default), and the arrangement stays flagged until it is reviewed.
+  const pick = (v, allowed) => (v == null || v === '' ? undefined : allowed.includes(v) ? v : null);
+  const workweek = pick(a.workweek_days, [5, 6]), restDay = pick(a.weekly_rest_day, REST_DAYS);
+  const holiday = pick(a.holiday_calendar, HOLIDAY_CALENDARS), legal = pick(a.legal_framework, LEGAL_FRAMEWORKS), overtime = pick(a.overtime_review_status, OVERTIME_REVIEW);
+  if ([workweek, restDay, holiday, legal, overtime].includes(null)) return fail('אחת מההגדרות המתקדמות אינה תקינה');
+  Object.assign(out, { ...(workweek ? { workweek_days: workweek } : {}), ...(restDay ? { weekly_rest_day: restDay } : {}),
+    holiday_calendar: holiday || 'REQUIRES_REVIEW', legal_framework: legal || 'REQUIRES_REVIEW', overtime_review_status: overtime || 'REQUIRES_REVIEW',
     review_reference: text(a.review_reference, 500), notes: text(a.notes, 1000) });
-  const needsReference = out.legal_framework === 'IL_SECTOR_AGREEMENT_OR_EXTENSION_ORDER'
+  if (a.monthly_hours_divisor != null && a.monthly_hours_divisor !== '') {
+    if (!a.compensation_type.startsWith('MONTHLY') || !Number.isFinite(a.monthly_hours_divisor) || a.monthly_hours_divisor < 1 || a.monthly_hours_divisor > 400) return fail('מחלק השעות החודשי אינו תקין');
+    out.monthly_hours_divisor = a.monthly_hours_divisor;
+  }
+  const night = validateNight(a);
+  if (night.error) return night;
+  Object.assign(out, night.value);
+  const needsReference = out.legal_framework === 'IL_SECTOR_AGREEMENT_OR_EXTENSION_ORDER' || out.night_rule_review_status === 'DOCUMENTED_AND_REVIEWED'
     || out.overtime_review_status === 'DOCUMENTED_ARRANGEMENT_REVIEWED' || out.global_overtime_review_status === 'DOCUMENTED_AND_REVIEWED';
   if (needsReference && !out.review_reference) return fail('נדרשת הפניה למסמך או לבדיקה שאושרה');
   return { value: out };
 }
 
-export const configStatus = (a) => [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status]
-  .includes('REQUIRES_REVIEW') ? 'REQUIRES_REVIEW' : 'COMPLETE';
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// Optional contractual night-shift allowance: a fixed NIS amount per qualifying shift. Nothing is counted
+// unless the qualification window and minimum minutes are configured AND marked as documented and reviewed.
+function validateNight(a) {
+  if (a.night_shift_allowance == null || a.night_shift_allowance === '') return { value: {} };
+  if (!money(a.night_shift_allowance, 5000)) return fail('יש להזין תוספת לילה תקינה בש״ח');
+  const value = { night_shift_allowance: a.night_shift_allowance, night_rule_review_status: GLOBAL_REVIEW.includes(a.night_rule_review_status) ? a.night_rule_review_status : 'REQUIRES_REVIEW' };
+  const hasWindow = a.night_rule_start || a.night_rule_end || a.night_rule_min_minutes;
+  if (hasWindow) {
+    if (!HHMM.test(a.night_rule_start || '') || !HHMM.test(a.night_rule_end || '') || a.night_rule_start === a.night_rule_end) return fail('יש להזין חלון שעות לילה תקין (HH:mm)');
+    if (!Number.isInteger(a.night_rule_min_minutes) || a.night_rule_min_minutes < 1 || a.night_rule_min_minutes > 720) return fail('יש להזין מינימום דקות בחלון הלילה (1–720)');
+    Object.assign(value, { night_rule_start: a.night_rule_start, night_rule_end: a.night_rule_end, night_rule_min_minutes: a.night_rule_min_minutes });
+  } else if (value.night_rule_review_status === 'DOCUMENTED_AND_REVIEWED') return fail('לא ניתן לסמן כלל לילה כנבדק בלי חלון שעות ומינימום דקות');
+  return { value };
+}
+
+export const configStatus = (a) => (!a.weekly_rest_day || [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status,
+  a.night_shift_allowance ? a.night_rule_review_status : null].includes('REQUIRES_REVIEW')) ? 'REQUIRES_REVIEW' : 'COMPLETE';
 const covers = (a, date) => a.effective_from <= date && (!a.effective_through || a.effective_through >= date);
 const latestOf = (rows) => [...rows].sort((x, y) => y.effective_from.localeCompare(x.effective_from))[0] || null;
 
@@ -113,7 +136,7 @@ export function employmentForMonth(rows, range) {
     }
     if (cursor <= last) gap = true;
     const types = [...new Set(list.map((a) => a.compensation_type))];
-    const status = gap ? 'PARTIAL' : list.some((a) => configStatus(a) === 'REQUIRES_REVIEW') ? 'REQUIRES_REVIEW' : 'COMPLETE';
+    const status = gap ? 'PARTIAL' : list.some((a) => (a.config_status || configStatus(a)) === 'REQUIRES_REVIEW') ? 'REQUIRES_REVIEW' : 'COMPLETE';
     out.set(workerId, { compensation_types: types, status });
   }
   return out;

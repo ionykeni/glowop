@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addDays, localToUtcMs } from './workScheduleReport.js';
+import { payrollRange } from './payrollHoursCalendar.js';
+import { buildPayrollHoursReport } from './payrollHoursReport.js';
+import { preparePay } from './payrollPay.js';
+import { validateArrangement, configStatus } from './employmentPolicy.js';
+
+// SIMULATED fixtures only. Wage values are test numbers, not production defaults.
+const H = 3_600_000;
+const W = '1234567890abcdef12345678';
+const profile = { id: W, full_name: 'עובד בדיקה' };
+const range = payrollRange('2026-11');
+const now = Date.parse('2026-12-29T18:00:00Z');
+const at = (date, time) => new Date(localToUtcMs(date, time)).toISOString();
+const rec = (id, date, start, end, extra = {}) => ({ id, worker_profile_id: W, status: 'CLOSED', local_date: date,
+  effective_start_at: at(date, start), effective_end_at: at(end <= start ? addDays(date, 1) : date, end), ...extra });
+const reviewed = (limits, extra = {}) => ({ worker_profile_id: W, effective_from: '2026-11-01', effective_through: '2026-12-31', rule: 'IL_SECTION_16_SUN_SAT',
+  inputs_verified: true, review_reference: 'fixture', weekly_regular_minutes: 2520, daily_limits: Object.entries(limits).map(([date, regular_minutes]) => ({ date, regular_minutes })), special_windows: [], ...extra });
+const settled = { holiday_calendar: 'ISRAEL_JEWISH', legal_framework: 'IL_HOURS_OF_WORK_AND_REST_LAW', overtime_review_status: 'STATUTORY_RULES_APPLY', weekly_rest_day: 'SATURDAY' };
+const emp = (id, extra) => ({ id, worker_profile_id: W, status: 'ACTIVE', effective_from: '2026-11-01', ...settled, ...extra });
+const worker = (records, opts = {}) => buildPayrollHoursReport({ records, requests: [], arrangements: [], profiles: [profile], range, now, ...opts }).workers[0];
+const pay = (w, rows) => preparePay(w, rows, range, 'OPERATIONS');
+
+test('hourly: regular and overtime tiers priced once each (no stacked base)', () => {
+  const d = '2026-11-08';
+  const w = worker([rec('a', d, '08:00', '19:00')], { arrangements: [reviewed({ [d]: 480 })] });
+  const p = pay(w, [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40 })]);
+  assert.deepEqual([w.legal.regular, w.legal.overtime125, w.legal.overtime150], [8 * H, 2 * H, H]);
+  assert.equal(p.base_pay, 11 * 40);
+  assert.ok(Math.abs(p.premium_pay - (2 * 40 * 0.25 + 1 * 40 * 0.5)) < 1e-9);
+  assert.deepEqual(p.flags, []);
+  assert.equal(p.complete, true);
+});
+
+test('weekly-rest time beyond the reviewed daily limit is split into 175% / 200% tiers', () => {
+  const d = '2026-11-14'; // Saturday
+  const p0 = reviewed({ [d]: 480 }, { special_windows: [{ kind: 'weekly_rest', start_at: at('2026-11-13', '17:00'), end_at: at(d, '19:00') }] });
+  const w = worker([rec('s', d, '06:00', '18:00')], { arrangements: [p0] });
+  assert.deepEqual([w.legal.weekly_rest, w.legal.weekly_rest_ot175, w.legal.weekly_rest_ot200], [8 * H, 2 * H, 2 * H]);
+  const p = pay(w, [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40 })]);
+  assert.ok(Math.abs(p.premium_pay - (8 * 40 * 0.5 + 2 * 40 * 0.75 + 2 * 40 * 1)) < 1e-9);
+  assert.equal(p.complete, false, 'weekly-rest weeks stay flagged for review');
+});
+
+test('daily: counts verified days only; multiple sessions on one day count once', () => {
+  const w = worker([rec('a', '2026-11-08', '08:00', '12:00'), rec('b', '2026-11-08', '13:00', '17:00'), rec('c', '2026-11-09', '08:00', '16:00')]);
+  const p = pay(w, [emp('e1', { compensation_type: 'DAILY', daily_wage: 550 })]);
+  assert.equal(p.daily_shifts, 2);
+  assert.equal(p.base_pay, 1100);
+  assert.ok(p.flags.includes('DAILY_DEFINITION'));
+});
+
+test('monthly: full month base; mid-month change is split per arrangement and flagged for proration', () => {
+  const w = worker([rec('a', '2026-11-08', '08:00', '16:00'), rec('b', '2026-11-20', '08:00', '16:00')]);
+  const full = pay(w, [emp('e1', { compensation_type: 'MONTHLY', monthly_salary: 12000 })]);
+  assert.equal(full.base_pay, 12000);
+  const split = pay(w, [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40, effective_through: '2026-11-15' }),
+    emp('e2', { compensation_type: 'MONTHLY', monthly_salary: 12000, effective_from: '2026-11-16' })]);
+  assert.equal(split.lines.length, 2);
+  assert.deepEqual(split.lines.map((l) => l.days), [1, 1]);
+  assert.ok(split.flags.includes('MONTHLY_PRORATION'));
+  assert.equal(split.complete, false);
+});
+
+test('monthly overtime needs a configured divisor (never a hardcoded 182)', () => {
+  const d = '2026-11-08';
+  const w = worker([rec('a', d, '08:00', '19:00')], { arrangements: [reviewed({ [d]: 480 })] });
+  assert.ok(pay(w, [emp('e1', { compensation_type: 'MONTHLY', monthly_salary: 9100 })]).flags.includes('MONTHLY_DIVISOR'));
+  const p = pay(w, [emp('e1', { compensation_type: 'MONTHLY', monthly_salary: 9100, monthly_hours_divisor: 182 })]);
+  assert.ok(Math.abs(p.premium_pay - (2 * 50 * 1.25 + 1 * 50 * 1.5)) < 1e-9);
+});
+
+test('night allowance: counted once per overnight session only under a reviewed rule', () => {
+  const w = worker([rec('n', '2026-11-10', '20:00', '06:00'), rec('d', '2026-11-11', '09:00', '13:00')]);
+  const base = { compensation_type: 'HOURLY', hourly_wage: 40, night_shift_allowance: 250 };
+  const unreviewed = pay(w, [emp('e1', { ...base, night_rule_review_status: 'REQUIRES_REVIEW' })]);
+  assert.equal(unreviewed.night_shifts, null);
+  assert.ok(unreviewed.flags.includes('NIGHT_RULE'));
+  const p = pay(w, [emp('e1', { ...base, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED', night_rule_start: '22:00', night_rule_end: '06:00', night_rule_min_minutes: 240 })]);
+  assert.equal(p.night_shifts, 1);
+  assert.equal(p.night_allowance, 250);
+});
+
+test('unverified attendance or missing arrangement keeps results non-final', () => {
+  const w = worker([rec('a', '2026-11-08', '08:00', '16:00', { needs_review: true })]);
+  assert.ok(pay(w, [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40 })]).flags.includes('NOT_VERIFIED'));
+  assert.ok(pay(worker([rec('a', '2026-11-08', '08:00', '16:00')]), []).flags.includes('NO_ARRANGEMENT'));
+});
+
+test('simplified form: empty advanced settings are stored as requires-review, night rule validated', () => {
+  const v = validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600 });
+  assert.equal(v.value.legal_framework, 'REQUIRES_REVIEW');
+  assert.equal(v.value.workweek_days, undefined);
+  assert.equal(configStatus(v.value), 'REQUIRES_REVIEW');
+  assert.ok(validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600,
+    night_shift_allowance: 250, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED' }).error);
+  const n = validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600, night_shift_allowance: 250,
+    night_rule_start: '22:00', night_rule_end: '06:00', night_rule_min_minutes: 240, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED', review_reference: 'חוזה' });
+  assert.equal(n.value.night_shift_allowance, 250);
+});

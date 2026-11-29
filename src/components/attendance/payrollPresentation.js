@@ -4,7 +4,8 @@ export const PAYROLL_NOTICE = "טיוטת דוח שעות בלבד – לא דו
 export const PAYROLL_METHOD = "השעות מחושבות לפי שעון ישראל ומחולקות לפי תאריך. סכומים אינם סופרים חפיפות פעמיים; לא נוכו הפסקות שלא תועדו. שעות פעילות, לא מאומתות ושעות עם תיקון ממתין אינן חלק מהסכום המאומת.";
 export const PAYROLL_LEGAL = {
   regular: "שעות רגילות", overtime125: "שעות נוספות 125%", overtime150: "שעות נוספות 150%",
-  weekly_rest: "מנוחה שבועית", holiday: "חג", unresolved: "נדרש בירור",
+  weekly_rest: "מנוחה שבועית 150%", weekly_rest_ot175: "נוספות במנוחה 175%", weekly_rest_ot200: "נוספות במנוחה 200%",
+  holiday: "חג", unresolved: "נדרש בירור",
 };
 export const PAYROLL_REASONS = {
   ARRANGEMENT: "חסר הסדר העסקה מאומת המכסה את שבוע העבודה.",
@@ -18,11 +19,15 @@ export const PAYROLL_SUMMARY = { verified: "שעות מאומתות", active: "�
 export const PAYROLL_HEADERS = ["תאריך", "כניסה בפועל", "יציאה בפועל", "משך הרשומה", "נספר ליום", "מצב"];
 export const PAYROLL_REQUEST_TYPES = { ADD: "הוספה", EDIT: "עדכון", VOID: "ביטול" };
 export const PAYROLL_REQUEST_HEADERS = ["תאריך", "בקשה", "כניסה מבוקשת", "יציאה מבוקשת", "מצב"];
+// Duration as HH:mm (whole minutes shown; exact milliseconds stay the source of truth for every total).
 export const duration = (ms) => {
   if (ms == null) return "—";
-  const s = Math.floor(Math.max(0, ms) / 1000);
-  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => String(x).padStart(2, "0")).join(":");
+  const m = Math.floor(Math.max(0, ms) / 60_000);
+  return [Math.floor(m / 60), m % 60].map((x) => String(x).padStart(2, "0")).join(":");
 };
+// Decimal payroll hours: 01:30 → 1.5, 01:50 → 1.8333… (a time conversion; 150% is a rate, never a time format).
+export const decimalHours = (ms) => (ms == null ? null : ms / 3_600_000);
+export const decimalText = (ms) => (ms == null ? "—" : decimalHours(ms).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const stamp = (iso) => iso ? fmtDateTime(iso) : "—";
 export const rowStatus = (row) => [PAYROLL_KIND[row.kind], row.corrected && "תוקנה", row.overlap && "חפיפה", row.invalid && "זמנים חסרים או לא תקינים"].filter(Boolean).join(" · ");
 export const endText = (row) => row.end_at ? `${stamp(row.end_at)}${row.estimated_end ? " (סגירה אוטומטית)" : ""}` : "—";

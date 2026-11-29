@@ -14,7 +14,7 @@ export const israelToday = () => localDate(new Date().toISOString());
 
 export function fmtMinutes(minutes) {
   const v = Math.max(0, Math.round(minutes || 0));
-  return `${Math.floor(v / 60)}:${pad(v % 60)}`;
+  return `${pad(Math.floor(v / 60))}:${pad(v % 60)}`;
 }
 
 export function fmtSigned(minutes) {

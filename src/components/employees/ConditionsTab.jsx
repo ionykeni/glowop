@@ -15,7 +15,7 @@ export default function ConditionsTab({ worker }) {
   if (history.isPending) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   if (history.isError) return <p role="alert" className="text-sm text-destructive">{history.error.message}</p>;
   const { current, upcoming, latest } = arrangementState(history.data.arrangements, history.data.today);
-  if (adding) return <EmploymentForm workerId={worker.id} base={latest} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />;
+  if (adding) return <EmploymentForm worker={worker} base={latest} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />;
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-warm-line/70 bg-cream/60 p-4">

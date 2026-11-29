@@ -5,7 +5,9 @@
 import { addDays, localToUtcMs } from './workScheduleReport.js';
 import { MINUTE, instant, validDate, span } from './payrollHoursCalendar.js';
 
-export const emptyLegal = () => ({ regular: 0, overtime125: 0, overtime150: 0, weekly_rest: 0, holiday: 0, unresolved: 0 });
+// weekly_rest = reviewed weekly-rest time within the daily limit; weekly_rest_ot175/200 = the part of it beyond
+// the reviewed daily limit (first two overtime hours of the day, then the rest), counted chronologically.
+export const emptyLegal = () => ({ regular: 0, overtime125: 0, overtime150: 0, weekly_rest: 0, weekly_rest_ot175: 0, weekly_rest_ot200: 0, holiday: 0, unresolved: 0 });
 export const sumSpans = (parts) => parts.reduce((total, p) => total + p.end - p.start, 0);
 const minuteLimit = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 
@@ -37,6 +39,22 @@ function specialPieces(p, windows) {
   });
 }
 
+// Moves weekly-rest time worked beyond the reviewed daily limit into the rest-overtime tiers (no double counting).
+function splitRestOvertime(pieces, limit, totals) {
+  let used = 0, overtime = 0;
+  for (const p of [...pieces].sort((a, b) => a.start - b.start)) {
+    const len = p.end - p.start, over = len - Math.max(0, Math.min(limit - used, len));
+    if (p.kind === 'weekly_rest' && over > 0) {
+      const first = Math.min(over, Math.max(0, 120 * MINUTE - overtime));
+      totals.weekly_rest -= over;
+      totals.weekly_rest_ot175 += first;
+      totals.weekly_rest_ot200 += over - first;
+    }
+    used += len;
+    overtime += over;
+  }
+}
+
 export function classifyPayrollWeek(week, days, arrangements) {
   const rule = reviewedWeek(arrangements, week);
   const result = new Map();
@@ -55,6 +73,7 @@ export function classifyPayrollWeek(week, days, arrangements) {
   for (const day of prepared) {
     const totals = emptyLegal();
     for (const p of day.pieces) if (p.kind) totals[p.kind] += p.end - p.start;
+    if (rule?.limits.has(day.date)) splitRestOvertime(day.pieces, rule.limits.get(day.date), totals);
     const ordinary = sumSpans(day.pieces.filter((p) => !p.kind));
     if (reasons.size) totals.unresolved += ordinary;
     else if (ordinary) {

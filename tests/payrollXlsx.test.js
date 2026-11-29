@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { payrollWorkbook, israelSerial, payrollXlsxName } from '../src/components/attendance/payrollXlsx.js';
 import { buildPayrollHoursReport } from '../base44/shared/payrollHoursReport.js';
+import { payPrepWorkbook } from '../src/components/employees/payroll/payPrepXlsx.js';
+import { decimalHours, duration } from '../src/components/attendance/payrollPresentation.js';
 import { payrollRange } from '../base44/shared/payrollHoursCalendar.js';
 
 const H = 3_600_000;
@@ -33,7 +35,8 @@ test('workbook has two RTL sheets with [h]:mm durations and no wage data', () =>
   writeFileSync('/tmp/payroll-test.xlsx', bytes);
   const f = unzip(bytes);
   assert.match(f['xl/workbook.xml'], /סיכום עובדים.*פירוט שעות/);
-  assert.match(f['xl/styles.xml'], /\[h\]:mm/);
+  assert.match(f['xl/styles.xml'], /\[hh\]:mm/);
+  assert.doesNotMatch(f['xl/styles.xml'], /AM\/PM/);
   for (const s of ['xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']) assert.match(f[s], /rightToLeft="1"/);
   assert.match(f['xl/worksheets/sheet1.xml'], /שעתי/);
   assert.match(f['xl/worksheets/sheet1.xml'], /לא הוגדר/);
@@ -43,11 +46,32 @@ test('XLSX duration totals reconcile exactly with the report totals used by the 
   const f = unzip(payrollWorkbook(report, 'נובמבר 2026'));
   assert.deepEqual(values(f['xl/worksheets/sheet1.xml'], 'D').map((v) => Math.round(v * 86_400_000)),
     [...report.workers.map((w) => w.hours.verified), report.team.hours.verified]);
-  assert.equal(ms(values(f['xl/worksheets/sheet2.xml'], 'G')), report.team.hours.verified);
+  assert.equal(ms(values(f['xl/worksheets/sheet2.xml'], 'J')), report.team.hours.verified);
   const all = report.team.hours;
-  assert.equal(ms(values(f['xl/worksheets/sheet2.xml'], 'F')), all.verified + all.unverified + all.active + all.pending);
-  assert.equal(ms(values(f['xl/worksheets/sheet2.xml'], 'M')), report.team.legal.unresolved);
+  assert.equal(ms(values(f['xl/worksheets/sheet2.xml'], 'H')), all.verified + all.unverified + all.active + all.pending);
+  assert.equal(ms(values(f['xl/worksheets/sheet2.xml'], 'S')), report.team.legal.unresolved);
+  // Decimal hours are a time conversion of the same milliseconds (never 01:30 → 1.30).
+  assert.deepEqual(values(f['xl/worksheets/sheet1.xml'], 'E'), [...report.workers.map((w) => w.hours.verified / H), report.team.hours.verified / H]);
   assert.equal(report.team.hours.verified, 8 * H + 17 * 60_000 + 7 * H);
+});
+
+test('decimal hours and HH:mm display', () => {
+  assert.equal(decimalHours(90 * 60_000), 1.5);
+  assert.equal(decimalHours(75 * 60_000), 1.25);
+  assert.ok(Math.abs(decimalHours(110 * 60_000) - 1.8333333333) < 1e-9);
+  assert.equal(duration(90 * 60_000 + 59_000), '01:30');
+  assert.equal(duration(23 * H + 50 * 60_000), '23:50');
+});
+
+test('general export has no money; confidential export appends pay columns and team subtotals', () => {
+  const general = unzip(payrollWorkbook(report, 'נובמבר 2026'))['xl/worksheets/sheet1.xml'];
+  assert.doesNotMatch(general, /שכר בסיס|תוספת לילה/);
+  const pay = report.workers.map((w, i) => ({ worker_profile_id: w.id, team: i ? 'HOUSEKEEPING' : 'OPERATIONS', lines: [{ compensation_type: 'HOURLY' }],
+    daily_shifts: w.worked_days, night_shifts: null, night_allowance: 0, base_pay: 100 * (i + 1), premium_pay: 0, total_pay: 100 * (i + 1), complete: false, flags: ['NOT_VERIFIED'] }));
+  const f = unzip(payPrepWorkbook({ report, pay }, 'נובמבר 2026'));
+  assert.match(f['xl/worksheets/sheet1.xml'], /שכר בסיס/);
+  assert.match(f['xl/worksheets/sheet1.xml'], /סה״כ צוות/);
+  assert.match(f['xl/workbook.xml'], /סיכום עובדים.*פירוט שעות/);
 });
 
 test('Israel local clock times and single-worker naming', () => {

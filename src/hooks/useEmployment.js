@@ -20,6 +20,13 @@ export function useEmploymentHistory(workerId) {
   return useQuery({ queryKey: ["employment", who, "history", workerId], queryFn: () => call({ action: "history", worker_id: workerId }), enabled: !!workerId, gcTime: 0 });
 }
 
+// Confidential pay preparation (server returns 403 to anyone outside the employment allowlist).
+export function usePayrollPrep(month, workerId) {
+  const who = useKey();
+  return useQuery({ queryKey: ["employment", who, "payroll", month, workerId],
+    queryFn: () => call({ action: "payroll", month, ...(workerId ? { worker_id: workerId } : {}) }), enabled: !!who, gcTime: 0, retry: false });
+}
+
 export function useEmploymentMutation() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: call, onSuccess: () => qc.invalidateQueries({ queryKey: ["employment"] }) });

@@ -50,7 +50,7 @@
     },
     "daily_wage": {
       "type": "number",
-      "description": "NIS, DAILY only"
+      "description": "NIS, DAILY only: contractual daily wage"
     },
     "daily_work_definition": {
       "type": "string",
@@ -60,11 +60,42 @@
       "type": "number",
       "description": "NIS, MONTHLY types only"
     },
+    "monthly_hours_divisor": {
+      "type": "number",
+      "description": "MONTHLY types only, optional: documented hours divisor for an hourly-equivalent rate. Never defaulted."
+    },
     "global_overtime_amount": {
       "type": "number",
       "description": "NIS, documented global-overtime component; MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT only"
     },
     "global_overtime_review_status": {
+      "type": "string",
+      "enum": [
+        "REQUIRES_REVIEW",
+        "DOCUMENTED_AND_REVIEWED"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ]
+    },
+    "night_shift_allowance": {
+      "type": "number",
+      "description": "Optional contractual fixed NIS supplement per qualifying night shift. Not statutory night-work overtime."
+    },
+    "night_rule_start": {
+      "type": "string",
+      "description": "HH:mm Israel time: start of the qualifying night window"
+    },
+    "night_rule_end": {
+      "type": "string",
+      "description": "HH:mm Israel time: end of the qualifying night window (may cross midnight)"
+    },
+    "night_rule_min_minutes": {
+      "type": "number",
+      "description": "Minimum verified minutes inside the window for a shift to qualify"
+    },
+    "night_rule_review_status": {
       "type": "string",
       "enum": [
         "REQUIRES_REVIEW",
@@ -173,8 +204,6 @@
     "status",
     "effective_from",
     "compensation_type",
-    "workweek_days",
-    "weekly_rest_day",
     "holiday_calendar",
     "legal_framework",
     "overtime_review_status",

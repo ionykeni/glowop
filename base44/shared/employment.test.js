@@ -52,7 +52,7 @@ test('only the two approved accounts pass; Vered, other admins and workers are d
 
 test('unauthorized callers get 403 before any salary record is read', async () => {
   for (const user of [VERED, OTHER_ADMIN, WORKER_USER]) {
-    for (const body of [{ action: 'summary' }, { action: 'history', worker_id: WORKER_ID }, { action: 'create', request_key: key(), arrangement: base }]) {
+    for (const body of [{ action: 'summary' }, { action: 'history', worker_id: WORKER_ID }, { action: 'create', request_key: key(), arrangement: base }, { action: 'payroll', month: '2026-11' }]) {
       const db = client(user, { employment: [{ id: 'x', worker_profile_id: WORKER_ID, status: 'ACTIVE', effective_from: '2026-01-01', monthly_salary: 1 }] });
       assert.equal((await call(db, body)).status, 403);
       assert.ok(!db.reads.includes('EmploymentArrangement'));
@@ -97,7 +97,8 @@ test('validation keeps only fields of the chosen type; global overtime never imp
   const v = validateArrangement({ ...base, effective_from: '2026-12-01', compensation_type: 'HOURLY', hourly_wage: 45.5, monthly_salary: 9999 });
   assert.equal(v.value.hourly_wage, 45.5);
   assert.equal('monthly_salary' in v.value, false);
-  assert.ok(validateArrangement({ ...base, effective_from: '2026-12-01', compensation_type: 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT', global_overtime_amount: 1500 }).error);
+  assert.equal(validateArrangement({ ...base, effective_from: '2026-12-01', compensation_type: 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT', global_overtime_amount: 1500 })
+    .value.global_overtime_review_status, 'REQUIRES_REVIEW', 'an unreviewed global component is stored as requiring review, never as reviewed');
   const global = validateArrangement({ ...base, effective_from: '2026-12-01', compensation_type: 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT',
     global_overtime_amount: 1500, global_overtime_review_status: 'REQUIRES_REVIEW' });
   assert.equal(global.value.overtime_review_status, 'STATUTORY_RULES_APPLY');

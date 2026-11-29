@@ -2,15 +2,14 @@ import { canManageAttendance } from './attendanceAuth.js';
 import { resolveCaller } from './workforceAuth.js';
 import { iso, payrollRange } from './payrollHoursCalendar.js';
 import { buildPayrollHoursReport } from './payrollHoursReport.js';
-import { employmentForMonth } from './employmentPolicy.js';
+import { employmentForMonth, configStatus } from './employmentPolicy.js';
 import { addDays } from './workScheduleReport.js';
 
 // Only non-monetary fields ever leave the confidential employment entity through this report.
 const publicEmployment = (a) => ({ worker_profile_id: a.worker_profile_id, status: a.status, effective_from: a.effective_from,
-  effective_through: a.effective_through, compensation_type: a.compensation_type, holiday_calendar: a.holiday_calendar,
-  legal_framework: a.legal_framework, overtime_review_status: a.overtime_review_status, global_overtime_review_status: a.global_overtime_review_status });
+  effective_through: a.effective_through, compensation_type: a.compensation_type, config_status: configStatus(a) });
 
-class PayrollScopeError extends Error {}
+export class PayrollScopeError extends Error {}
 async function readRows(entity, query, limit) {
   const rows = new Map();
   const seen = new Set();
@@ -24,6 +23,34 @@ async function readRows(entity, query, limit) {
     cursor = page.next_cursor;
     seen.add(cursor);
   } while (cursor);
+}
+
+// Shared loader for the general hours report and the confidential pay-preparation view.
+// Returns the non-monetary report plus raw employment rows; callers decide what may leave the server.
+export async function loadPayrollData(db, body, now) {
+  const month = body?.month, workerId = body?.worker_id;
+  const range = payrollRange(month);
+  const validWorker = workerId == null || (typeof workerId === 'string' && /^[0-9a-f]{24}$/i.test(workerId));
+  if (!range || !validWorker) return { error: 'יש לבחור חודש ועובד תקינים', status: 400 };
+  const scope = workerId ? { worker_profile_id: workerId } : {};
+  const lo = iso(range.lower), hi = iso(range.upper);
+  const [records, requests, arrangements, profiles, employmentRows] = await Promise.all([
+    readRows(db.AttendanceRecord, { ...scope, status: { $ne: 'VOIDED' }, $or: [
+      { effective_start_at: { $gte: lo, $lt: hi } },
+      { effective_start_at: { $lt: lo }, effective_end_at: { $gt: lo } },
+      { status: 'ACTIVE', effective_start_at: { $lt: lo }, auto_close_due_at: { $gt: lo } },
+      { local_date: { $gte: range.from, $lte: range.through } },
+    ] }, 4000),
+    // Open requests can move a record from a date outside the report into it or vice versa.
+    readRows(db.AttendanceCorrectionRequest, { ...scope, status: { $in: ['PENDING', 'APPROVING'] } }, 2000),
+    readRows(db.PayrollHoursArrangement, { ...scope, effective_from: { $lte: range.through }, effective_through: { $gte: range.from } }, 2000),
+    readRows(db.WorkerProfile, workerId ? { id: workerId } : {}, 2000),
+    readRows(db.EmploymentArrangement, { ...scope, status: 'ACTIVE', effective_from: { $lte: addDays(range.next, -1) } }, 4000),
+  ]);
+  const employment = employmentForMonth(employmentRows.map(publicEmployment), range);
+  const report = buildPayrollHoursReport({ records, requests, arrangements, profiles, employment, workerId, range, now: now.getTime() });
+  if (workerId && !report.workers.length) return { error: 'העובד לא נמצא', status: 404 };
+  return { report: { ...report, month, worker_id: workerId || null, generated_at: now.toISOString(), payroll_ready: false }, range, profiles, employmentRows };
 }
 
 export async function servePayrollHours(base44, req, now = new Date()) {
@@ -40,29 +67,9 @@ export async function servePayrollHours(base44, req, now = new Date()) {
       workers.sort((a, b) => a.full_name.localeCompare(b.full_name, 'he'));
       return Response.json({ workers }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
-    const month = body?.month, workerId = body?.worker_id;
-    const range = payrollRange(month);
-    const validWorker = workerId == null || (typeof workerId === 'string' && /^[0-9a-f]{24}$/i.test(workerId));
-    if (!range || !validWorker) return Response.json({ error: 'יש לבחור חודש ועובד תקינים' }, { status: 400 });
-    const scope = workerId ? { worker_profile_id: workerId } : {};
-    const lo = iso(range.lower), hi = iso(range.upper);
-    const [records, requests, arrangements, profiles, employmentRows] = await Promise.all([
-      readRows(db.AttendanceRecord, { ...scope, status: { $ne: 'VOIDED' }, $or: [
-        { effective_start_at: { $gte: lo, $lt: hi } },
-        { effective_start_at: { $lt: lo }, effective_end_at: { $gt: lo } },
-        { status: 'ACTIVE', effective_start_at: { $lt: lo }, auto_close_due_at: { $gt: lo } },
-        { local_date: { $gte: range.from, $lte: range.through } },
-      ] }, 4000),
-      // Open requests can move a record from a date outside the report into it or vice versa.
-      readRows(db.AttendanceCorrectionRequest, { ...scope, status: { $in: ['PENDING', 'APPROVING'] } }, 2000),
-      readRows(db.PayrollHoursArrangement, { ...scope, effective_from: { $lte: range.through }, effective_through: { $gte: range.from } }, 2000),
-      readRows(db.WorkerProfile, workerId ? { id: workerId } : {}, 2000),
-      readRows(db.EmploymentArrangement, { ...scope, status: 'ACTIVE', effective_from: { $lte: addDays(range.next, -1) } }, 4000),
-    ]);
-    const employment = employmentForMonth(employmentRows.map(publicEmployment), range);
-    const report = buildPayrollHoursReport({ records, requests, arrangements, profiles, employment, workerId, range, now: now.getTime() });
-    if (workerId && !report.workers.length) return Response.json({ error: 'העובד לא נמצא' }, { status: 404 });
-    return Response.json({ ...report, month, worker_id: workerId || null, generated_at: now.toISOString(), payroll_ready: false }, { headers: { 'Cache-Control': 'private, no-store' } });
+    const data = await loadPayrollData(db, body, now);
+    if (data.error) return Response.json({ error: data.error }, { status: data.status });
+    return Response.json(data.report, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (error instanceof PayrollScopeError) return Response.json({ error: error.message }, { status: 422 });
     throw error;

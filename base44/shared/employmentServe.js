@@ -5,6 +5,8 @@ import { canManageEmployment } from './employmentAccess.js';
 import { localDateOf } from './workScheduleReport.js';
 import { withLeaseLock } from './leaseLock.js';
 import { isWorkerId, validateArrangement, planNewArrangement, planVoid, summarizeCurrent } from './employmentPolicy.js';
+import { loadPayrollData, PayrollScopeError } from './payrollHoursRead.js';
+import { preparePay, teamSubtotals } from './payrollPay.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,6 +43,20 @@ export async function serveEmployment(base44, req, now = new Date()) {
 
   if (body?.action === 'summary') {
     return json({ summaries: summarizeCurrent(await readAll(db.EmploymentArrangement, { status: 'ACTIVE' }), today) });
+  }
+
+  // Confidential pay preparation: the same verified-hours report, priced with the stored effective-dated conditions.
+  if (body?.action === 'payroll') {
+    try {
+      const data = await loadPayrollData(db, body, now);
+      if (data.error) return json({ error: data.error }, data.status);
+      const teamOf = new Map(data.profiles.map((p) => [p.id, p.default_team || 'OTHER']));
+      const pay = data.report.workers.map((w) => preparePay(w, data.employmentRows, data.range, teamOf.get(w.id) || 'OTHER'));
+      return json({ report: data.report, pay, teams: teamSubtotals(pay) });
+    } catch (error) {
+      if (error instanceof PayrollScopeError) return json({ error: error.message }, 422);
+      throw error;
+    }
   }
 
   if (body?.action === 'history') {

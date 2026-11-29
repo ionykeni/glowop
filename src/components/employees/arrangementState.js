@@ -1,6 +1,6 @@
 // Client-side display helpers over the server-returned arrangement history (display only; the server enforces rules).
-export const configStatusOf = (a) => [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status]
-  .includes("REQUIRES_REVIEW") ? "REQUIRES_REVIEW" : "COMPLETE";
+export const configStatusOf = (a) => (!a.weekly_rest_day || [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status,
+  a.night_shift_allowance ? a.night_rule_review_status : null].includes("REQUIRES_REVIEW")) ? "REQUIRES_REVIEW" : "COMPLETE";
 
 export function arrangementState(arrangements = [], today) {
   const active = arrangements.filter((a) => a.status !== "VOIDED");

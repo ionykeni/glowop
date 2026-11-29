@@ -18,7 +18,9 @@ function session(r, now, pending) {
   return {
     start, end: invalid ? NaN : end, anchor: dateOf(start) || (validDate(r.local_date) ? r.local_date : null),
     row: { id: r.id, kind, start_at: stamp(start), end_at: stamp(recordedEnd), session_ms: invalid ? null : end - start,
-      estimated_end: expired || r.status === 'AUTO_CLOSED', invalid, corrected: !!r.is_corrected, overlap: false, counted_ms: invalid ? null : 0 },
+      estimated_end: expired || r.status === 'AUTO_CLOSED', invalid, corrected: !!r.is_corrected, overlap: false, counted_ms: invalid ? null : 0,
+      // Original clock stamps are kept beside the approved (effective) times so adjustments stay traceable.
+      original_start_at: r.is_corrected ? stamp(instant(r.clock_in_at)) : null, original_end_at: r.is_corrected ? stamp(instant(r.clock_out_at)) : null },
   };
 }
 
