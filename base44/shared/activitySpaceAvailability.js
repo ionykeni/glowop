@@ -43,7 +43,12 @@ export async function checkActivitySpaceConflict(base44, input) {
 
   const overlappingBlocks = blocks.filter(item => blockOverlaps(item, date, startTime, endTime));
   let block = overlappingBlocks.find(item => activityBlockScope(item) === GLOBAL_BLOCK);
-  if (!block && overlappingBlocks.length && (isMechina || (await assignedMechinaGroups(base44.asServiceRole.entities, groupIds)).size)) block = overlappingBlocks[0];
+  if (!block && overlappingBlocks.length) {
+    const db = base44.asServiceRole.entities;
+    const isMechinaBooking = isMechina || (await assignedMechinaGroups(db, groupIds)).size > 0
+      || (excludeGroupItemId && (await db.CommonSpaceBookingRequest.filter({ approved_schedule_item_id: excludeGroupItemId }, 'created_date', 1)).length > 0);
+    if (isMechinaBooking) block = overlappingBlocks[0];
+  }
   if (block) return { error: 'SPACE_CONFLICT', space_id: spaceId, space_name: space.name, conflicting_source_type: 'ACTIVITY_SPACE_BLOCK', conflicting_source_id: block.id, conflicting_title: block.reason_notes || 'חסימת מרחב', start_time: block.start_time, end_time: block.is_open_ended ? null : block.end_time, message: 'המרחב כבר תפוס בשעה שנבחרה', ...(isMechina ? { block: { space_name: space.name, reason_type: block.reason_type, start_date: block.start_date, end_date: block.end_date, start_time: block.start_time, end_time: block.end_time, is_open_ended: !!block.is_open_ended, notes: block.reason_notes || '' } } : {}) };
 
   const groupConflict = rawGroupItems.find((item) => {

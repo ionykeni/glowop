@@ -8,7 +8,8 @@ import { managerRequests, submitRequest, approveRequest, rejectRequest } from '.
 import { attendanceNotificationInbox } from './attendanceNotificationInbox.js';
 import { servePayrollHours } from './payrollHoursRead.js';
 import { serveCleaningHours } from './cleaningHoursAccess.js';
-import { attendanceDb } from './attendanceTestDb.js';
+import { makeDb } from './attendanceTestDb.js';
+import { clockIn, clockOut } from './attendanceSession.js';
 
 const appUser = { id: '6a12c69c2cea4fd6f4d2c155', email: 'vered@keren-hador.com', role: 'admin' };
 const internalUser = { id: '6a12c080236677c9b214abc4', email: appUser.email, active: true, role: 'SUPER_ADMIN' };
@@ -41,7 +42,7 @@ test('a verified linked profile grants only personal attendance and correction s
   assert.equal((await managerDay({}, caller)).status, 403);
   assert.equal((await attendanceReport({}, caller)).status, 403);
   assert.equal((await managerRequests({}, caller)).status, 403);
-  const db = attendanceDb();
+  const db = makeDb();
   const start = '2026-11-08T08:00:00.000Z', end = '2026-11-08T09:00:00.000Z';
   const own = await db.AttendanceRecord.create({ worker_profile_id: worker.id, status: 'CLOSED', effective_start_at: start, effective_end_at: end, local_date: '2026-11-08' });
   const foreign = await db.AttendanceRecord.create({ worker_profile_id: 'worker-other', status: 'CLOSED', effective_start_at: start, effective_end_at: end, local_date: '2026-11-08' });
@@ -55,11 +56,16 @@ test('a verified linked profile grants only personal attendance and correction s
   assert.equal((await approveRequest(db, caller, { id: change.request.id })).status, 403);
   assert.equal((await rejectRequest(db, caller, { id: change.request.id })).status, 403);
   assert.equal((await db.AttendanceRecord.get(own.id)).status, 'CLOSED');
+  const clocked = await clockIn(db, caller, { requestId: 'personal-clock', now: new Date('2026-11-29T09:00:00Z') });
+  assert.equal(clocked.record.worker_id, worker.id);
+  const closed = await clockOut(db, caller, { now: new Date('2026-11-29T10:00:00Z') });
+  assert.equal(closed.record.id, clocked.record.id);
+  assert.equal(closed.record.worked_minutes, 60);
 });
 
 test('restricted inbox queries and bulk actions are scoped to personal reminders only', async () => {
   const queries = [];
-  const entity = { aggregate: async ({ query }) => (queries.push(query), { rows: [] }), filter: async q => (queries.push(q), { items: [] }), updateMany: async q => (queries.push(q), { updated: 0 }) };
+  const entity = { aggregate: async ({ query }) => (queries.push(query), { rows: [] }), filter: async (q, opts) => (queries.push(q), typeof opts === 'string' ? [] : { items: [] }), updateMany: async q => (queries.push(q), { updated: 0 }) };
   for (const action of ['summary', 'list', 'read_all', 'archive']) await attendanceNotificationInbox(entity, appUser.id, { action, folder: 'inbox', id: 'ffffffffffffffffffffffff' }, undefined, worker.id);
   assert.equal(queries.length, 4);
   for (const query of queries) {
