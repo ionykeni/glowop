@@ -34,7 +34,9 @@ export function buildPayrollHoursReport({ records, requests, arrangements, profi
       const display = days.filter((d) => inMonth(d.date, range));
       if (!display.some((d) => d.rows.length) && !input.pending.some((r) => display.some((d) => d.date === r.date))) continue;
       const legal = classifyPayrollWeek(week, days, arrangementsBy.get(person.id) || []);
-      if (legal.reasons.length) worker.review_weeks.push({ week, reasons: legal.reasons, affected: legal.affected });
+      if (legal.reasons.length) worker.review_weeks.push({ week, reasons: legal.reasons, affected: legal.affected,
+        arrangement_issue: legal.arrangement_issue, unresolved_ms: display.reduce((n, d) => n + legal.days.get(d.date).unresolved, 0),
+        holiday_ms: display.reduce((n, d) => n + legal.days.get(d.date).holiday, 0) });
       for (const d of display) {
         if (!d.rows.length) continue;
         const perRecord = legal.records.get(d.date);

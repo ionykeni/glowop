@@ -28,7 +28,7 @@ export default function PayrollHoursReport() {
   const label = monthTitle(month);
   const options = new Map([...(directory.data?.workers || []), ...(query.data?.workers_list || [])].map((w) => [w.id, w]));
   if (workerId && !options.has(workerId)) options.set(workerId, { id: workerId, full_name: "העובד שנבחר" });
-  const exportXlsx = () => downloadXlsx(payrollWorkbook(report, label), payrollXlsxName(report));
+  const exportXlsx = () => downloadXlsx(payrollWorkbook(report), payrollXlsxName(report));
   const print = () => { if (!printPayrollHours(report, label)) toast({ title: "יש לאפשר חלונות קופצים כדי לפתוח את הדוח", variant: "destructive" }); };
   return (
     <section aria-label="דוח שעות לשכר" className="space-y-4">

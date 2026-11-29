@@ -14,6 +14,11 @@ export const PAYROLL_REASONS = {
   DAILY_LIMIT: "חסר סף יומי מאומת לאחד מימי העבודה בשבוע.",
   SPECIAL: "שבוע עם עבודה במנוחה שבועית או בחג מחייב בדיקת זכאות וכללי שילוב עם שעות נוספות.",
 };
+export const PAYROLL_RULE_ISSUES = {
+  DATES: "תאריכי התחולה של הסדר הסיווג אינם תקינים.", MISSING: "לא הוגדר הסדר סיווג לשבוע זה.", OVERLAP: "יש יותר מהסדר סיווג אחד החופף לשבוע.",
+  COVERAGE: "הסדר הסיווג אינו מכסה את כל השבוע.", UNVERIFIED: "נתוני ההסדר לא אומתו או שחסרה אסמכתת בדיקה.", UNSUPPORTED: "מסגרת הסיווג אינה נתמכת.",
+  WEEKLY_LIMIT: "הסף השבועי חסר או אינו תקין.", DAILY_LIMITS: "רשימת הספים היומיים חסרה או אינה תקינה.", WINDOWS: "חלונות מנוחה שבועית או חג חסרים או אינם תקינים.",
+};
 export const PAYROLL_KIND = { verified: "מאומתת", pending: "תיקון ממתין", unverified: "לא מאומתת", active: "פעילה" };
 export const PAYROLL_SUMMARY = { verified: "שעות מאומתות", active: "זמן פעיל (משוער)", unverified: "זמן לא מאומת", pending: "זמן ברשומות בתיקון" };
 export const PAYROLL_HEADERS = ["תאריך", "כניסה בפועל", "יציאה בפועל", "משך הרשומה", "נספר ליום", "מצב"];

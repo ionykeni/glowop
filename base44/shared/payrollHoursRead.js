@@ -4,6 +4,7 @@ import { iso, payrollRange } from './payrollHoursCalendar.js';
 import { buildPayrollHoursReport } from './payrollHoursReport.js';
 import { employmentForMonth, configStatus } from './employmentPolicy.js';
 import { addDays } from './workScheduleReport.js';
+import { attachPayrollExportIndicators } from './payrollExportIndicators.js';
 
 // Only non-monetary fields ever leave the confidential employment entity through this report.
 const publicEmployment = (a) => ({ worker_profile_id: a.worker_profile_id, status: a.status, effective_from: a.effective_from,
@@ -78,6 +79,7 @@ export async function loadPayrollData(db, body, now) {
       if (decision?.applied_correction_id === audit.id) row.manager_note = decision.decision_note || null;
     } else row.manager_note = audit.note || null;
   }
+  attachPayrollExportIndicators(report.workers, employmentRows, range);
   return { report: { ...report, month, worker_id: workerId || null, generated_at: now.toISOString(), payroll_ready: false }, range, profiles, employmentRows };
 }
 

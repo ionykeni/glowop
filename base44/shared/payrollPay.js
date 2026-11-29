@@ -1,27 +1,17 @@
 // Confidential payroll PREPARATION (not a payslip): verified hours × the worker's effective-dated arrangement.
 // No tax, pension, deductions or rounding; money keeps full precision. Anything not supported by a configured,
 // reviewed input is left uncomputed and flagged — results are never marked final.
-import { addDays, localDateOf, localToUtcMs } from './workScheduleReport.js';
+import { addDays, localDateOf } from './workScheduleReport.js';
+import { nightMinutes, nightRuleReady } from './payrollNight.js';
 import { configStatus, employmentForMonth } from './employmentPolicy.js';
 import { emptyLegal } from './payrollHoursLegal.js';
 
-const HOUR = 3_600_000, MIN = 60_000;
+const HOUR = 3_600_000;
 const RATES = { regular: 1, overtime125: 1.25, overtime150: 1.5, weekly_rest: 1.5, weekly_rest_ot175: 1.75, weekly_rest_ot200: 2 };
 const OVERTIME = ['overtime125', 'overtime150'], REST = ['weekly_rest', 'weekly_rest_ot175', 'weekly_rest_ot200'];
 const covers = (a, d) => a.effective_from <= d && (!a.effective_through || a.effective_through >= d);
 const hrs = (ms) => ms / HOUR;
 const sum = (o, keys) => keys.reduce((n, k) => n + o[k], 0);
-
-function nightMinutes(startMs, endMs, a) {
-  let total = 0;
-  for (let d = addDays(localDateOf(startMs), -1); d <= localDateOf(endMs); d = addDays(d, 1)) {
-    const ws = localToUtcMs(d, a.night_rule_start);
-    const we = localToUtcMs(a.night_rule_end <= a.night_rule_start ? addDays(d, 1) : d, a.night_rule_end);
-    total += Math.max(0, Math.min(endMs, we) - Math.max(startMs, ws));
-  }
-  return total / MIN;
-}
-const nightRuleReady = (a) => a.night_rule_review_status === 'DOCUMENTED_AND_REVIEWED' && a.night_rule_start && a.night_rule_end && a.night_rule_min_minutes > 0;
 
 // Prices only what a configured input supports. Everything else is listed in l.unpriced (code + hours when
 // relevant) and flagged — it is never folded into a base-rate estimate.

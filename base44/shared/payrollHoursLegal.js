@@ -11,20 +11,25 @@ const minuteLimit = (v, min, max) => Number.isInteger(v) && v >= min && v <= max
 
 function reviewedWeek(arrangements, week) {
   const end = addDays(week, 6);
-  if (arrangements.some((p) => !validDate(p.effective_from) || !validDate(p.effective_through) || p.effective_from > p.effective_through)) return null;
+  if (arrangements.some((p) => !validDate(p.effective_from) || !validDate(p.effective_through) || p.effective_from > p.effective_through)) return { issue: 'DATES' };
   const relevant = arrangements.filter((p) => p.effective_from <= end && p.effective_through >= week);
+  if (!relevant.length) return { issue: 'MISSING' };
+  if (relevant.length > 1) return { issue: 'OVERLAP' };
   const p = relevant[0];
-  if (relevant.length !== 1 || p.effective_from > week || p.effective_through < end || week < '2018-04-01'
-    || p.inputs_verified !== true || p.rule !== 'IL_SECTION_16_SUN_SAT' || !p.review_reference?.trim()
-    || !minuteLimit(p.weekly_regular_minutes, 1, 2520) || !Array.isArray(p.daily_limits) || !Array.isArray(p.special_windows)) return null;
+  if (p.effective_from > week || p.effective_through < end) return { issue: 'COVERAGE' };
+  if (week < '2018-04-01' || p.rule !== 'IL_SECTION_16_SUN_SAT') return { issue: 'UNSUPPORTED' };
+  if (p.inputs_verified !== true || !p.review_reference?.trim()) return { issue: 'UNVERIFIED' };
+  if (!minuteLimit(p.weekly_regular_minutes, 1, 2520)) return { issue: 'WEEKLY_LIMIT' };
+  if (!Array.isArray(p.daily_limits)) return { issue: 'DAILY_LIMITS' };
+  if (!Array.isArray(p.special_windows)) return { issue: 'WINDOWS' };
   const limits = new Map();
   for (const x of p.daily_limits) {
-    if (!validDate(x.date) || limits.has(x.date) || !minuteLimit(x.regular_minutes, 0, 600)) return null;
+    if (!validDate(x.date) || limits.has(x.date) || !minuteLimit(x.regular_minutes, 0, 600)) return { issue: 'DAILY_LIMITS' };
     limits.set(x.date, x.regular_minutes * MINUTE);
   }
   const windows = p.special_windows.map((w) => ({ start: instant(w.start_at), end: instant(w.end_at), kind: w.kind }));
-  if (windows.some((w) => !(w.start < w.end) || !['weekly_rest', 'holiday'].includes(w.kind))) return null;
-  return { limits, windows, weekly: p.weekly_regular_minutes * MINUTE };
+  if (windows.some((w) => !(w.start < w.end) || !['weekly_rest', 'holiday'].includes(w.kind))) return { issue: 'WINDOWS' };
+  return { rule: { limits, windows, weekly: p.weekly_regular_minutes * MINUTE } };
 }
 
 function specialPieces(p, windows) {
@@ -69,7 +74,7 @@ function classifyDay(pieces, limit, add, week) {
 const BLOCKING = ['ARRANGEMENT', 'ATTENDANCE', 'NIGHT', 'DAILY_LIMIT'];
 
 export function classifyPayrollWeek(week, days, arrangements) {
-  const rule = reviewedWeek(arrangements, week);
+  const { rule, issue } = reviewedWeek(arrangements, week);
   const result = new Map(), records = new Map();
   const reasons = new Set(), affected = new Map();
   const mark = (reason, date) => {
@@ -104,5 +109,5 @@ export function classifyPayrollWeek(week, days, arrangements) {
     result.set(day.date, totals);
     records.set(day.date, perRecord);
   }
-  return { days: result, records, reasons: [...reasons], affected: Object.fromEntries(affected) };
+  return { days: result, records, reasons: [...reasons], affected: Object.fromEntries(affected), arrangement_issue: issue };
 }

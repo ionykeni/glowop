@@ -1,44 +1,46 @@
 import { XLSX_STYLE as S } from '../../lib/xlsxWriter.js';
-import { compensationText } from '../../lib/employmentLabels.js';
-import { attendanceRows, attendanceTotals, attendanceExceptions } from './payrollWorkbookAttendance.js';
-import { dateCell, parts, teamName, line, metric, tableHead, uniqueSheetName } from './payrollWorkbookCells.js';
+import { attendanceValues, exportSessions, newestFirst } from './payrollWorkbookAttendance.js';
+import { dateCell, clockCell, dur, row, tx, uniqueSheetName } from './payrollWorkbookCells.js';
+import { connecteamColumns } from './payrollWorkbookColumns.js';
 
-const columns = [12, 7, 16, 16, 14, 45];
-const allName = 'כל העובדים';
-const policy = 'זמן ישראל. מוצג זמן מאומת לתאריך, ללא חפיפה כפולה וללא ניכוי הפסקות שלא תועדו. תצוגה עד לדקה; הערכים שומרים את דיוק המקור. לשעות עשרוניות: כפלו את משך הזמן ב־24.';
-const hasActivity = (w) => w.days.length > 0 || w.pending_count > 0;
+const allName = 'All Employees', reviewName = 'Payroll Review';
+const col = (key, title, width) => ({ key, title, width });
+const total = (v, style = S.totalText) => v == null ? { text: '', s: style } : typeof v === 'number' ? { v, s: style } : tx(v, style);
+export function draftWorker(w, sessions) {
+  return !!(w.pending_count || w.hours.active || w.hours.pending || w.hours.unverified || w.legal.unresolved || w.legal.holiday ||
+    w.review_weeks.some(({ reasons }) => reasons.some((r) => r !== 'SPECIAL')) ||
+    sessions.some((s) => s.nightUnknown || s.yomitUnknown));
+}
 
-export function payrollSheets(report, label, confidential) {
-  const { employeeRows, totalRows, includeWorker, teams } = confidential || {};
-  const month = label || new Intl.DateTimeFormat('he-IL', { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${report.month}-01T00:00:00Z`));
-  const generated = parts(report.generated_at)[0];
-  const header = (title) => [line(title, S.title), line('Glow Glamping | חוות אהרונסון'),
-    metric(`חודש: ${month}`, generated ? dateCell(generated, false) : null, S.note, 'תאריך הפקה'), line(policy),
-    ...(confidential ? [line('חסוי · הכנת שכר בלבד, לא תלוש שכר', S.review)] : [])];
-  const workers = report.workers.filter((w) => report.worker_id || hasActivity(w) || includeWorker?.(w));
-  const noActivity = report.workers.filter((w) => !hasActivity(w)).map((w) => w.full_name);
-  const section = (w, individual) => {
-    const role = individual ? line(`צוות: ${teamName(w.team)} · סוג שכר: ${compensationText(w.employment)}`) : line(`${w.full_name} | ${teamName(w.team)}`, S.section);
-    const summary = attendanceTotals(w);
-    return [role, ...(individual ? [summary[0], summary[1]] : []), tableHead,
-      ...(w.days.length ? attendanceRows(w) : [line('אין רשומות נוכחות בחודש זה')]),
-      ...summary, ...(employeeRows?.(w) || []), ...attendanceExceptions(w)];
+export function payrollSheets(report, confidential) {
+  const workers = report.workers.map((w) => ({ ...w, sessions: exportSessions(w), pay: confidential?.get(w.id) }))
+    .filter((w) => report.worker_id || w.sessions.length || w.pay);
+  for (const w of workers) w.draft = draftWorker(w, w.sessions) || (w.pay && w.pay.status !== 'Calculated');
+  const draft = workers.some((w) => w.draft);
+  const optional = (key) => workers.some((w) => w.sessions.some((s) => s.legal[key] > 0));
+  const common = connecteamColumns(optional);
+  const extra = confidential ? ['Payroll Status', 'Base Pay (ILS)', 'Premiums (ILS)', 'Night Allowance (ILS)', 'Global Overtime (ILS)', 'Calculated Pay (ILS)', 'Total Pay (ILS)', 'Payroll Exceptions']
+    .map((title, i) => col(`pay${i}`, title, i === 7 ? 32 : title.length + 2)) : draft ? [col('pay0', 'Payroll Status', 17)] : [];
+  const makeSheet = (name, people, overview) => {
+    const cols = [...(overview ? [col('employee', 'Employee Name', 26)] : []), ...common, ...extra];
+    const cells = (values, subtotal) => row(...cols.map(({ key, type }) => {
+      const v = values[key];
+      if (type === 'hours') return dur(v, subtotal ? S.totalDuration : S.duration) || (subtotal ? total(null, S.totalDuration) : null);
+      if (type === 'count') return subtotal ? total(v, S.totalNumber) : v;
+      if (subtotal) return total(v, /^pay[1-6]$/.test(key) ? S.totalMoney : S.totalText);
+      if (key === 'date') return dateCell(v);
+      if (key === 'start' || key === 'end') return clockCell(v, values.date);
+      return tx(v);
+    }));
+    const data = people.flatMap((w) => w.sessions.map((s) => ({ s, w }))).sort((a, b) => newestFirst(a.s, b.s));
+    return { name, columns: cols.map((c) => c.width), printRows: 1, filterRows: data.length + 1, draft: (!confidential && report.payroll_ready === false) || people.some((w) => w.draft), rows: [
+      row(...cols.map((c) => tx(c.title, c.style || S.header))),
+      ...data.map(({ s, w }) => cells({ ...attendanceValues([s], s), employee: w.full_name })),
+      ...people.map((w) => cells({ ...attendanceValues(w.sessions), employee: w.full_name, date: 'Monthly Total',
+        ...w.pay?.cells, pay0: w.draft ? 'DRAFT' : w.pay?.status }, true)),
+    ] };
   };
-  const used = new Set(report.worker_id ? [] : [allName]);
-  const individual = workers.map((w) => {
-    const intro = header(w.full_name), freeze = intro.length + 4;
-    return { name: uniqueSheetName(w.full_name, used), columns, freeze, printRows: freeze, rows: [...intro, ...section(w, true)] };
-  });
-  if (report.worker_id && individual.length) return individual;
-  const intro = header('דוח שעות עבודה');
-  const attendanceTeams = (report.teams || []).filter((t) => Object.values(t.hours).some(Boolean) || t.pending_count);
-  const issues = workers.filter((w) => w.pending_count || w.review_weeks.length || w.hours.unverified || w.hours.active);
-  const overview = { name: allName, columns, freeze: intro.length + 1, printRows: intro.length + 1, rows: [...intro, tableHead,
-    ...(workers.length ? workers.flatMap((w) => section(w, false)) : [line('אין פעילות בחודש זה')]),
-    ...attendanceTeams.flatMap((t) => [line(`סה״כ צוות · ${teamName(t.team)}`, S.section), ...attendanceTotals(t), ...(totalRows?.(teams?.find((x) => x.team === t.team) || null) || [])]),
-    ...(teams || []).filter((t) => !attendanceTeams.some((x) => x.team === t.team)).flatMap((t) => [line(`סה״כ צוות · ${teamName(t.team)}`, S.section), ...totalRows(t)]),
-    line('סה״כ כל העובדים', S.section), ...attendanceTotals(report.team), ...(totalRows?.() || []),
-    ...(issues.length ? [line('עובדים עם חריגים · הפירוט בסעיף העובד', S.section), ...issues.map((w) => line(w.full_name))] : []),
-    ...(noActivity.length ? [line('ללא פעילות נוכחות בחודש', S.section), ...noActivity.map((n) => line(n))] : [])] };
-  return [overview, ...individual];
+  const used = new Set(report.worker_id ? [] : [allName.toLowerCase(), ...(confidential ? [reviewName.toLowerCase()] : [])]);
+  const sheets = workers.map((w) => makeSheet(uniqueSheetName(w.full_name, used), [w], false));
+  return report.worker_id ? sheets : [makeSheet(allName, workers, true), ...sheets];
 }

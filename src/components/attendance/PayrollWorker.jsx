@@ -2,7 +2,7 @@ import { fmtDay, addDays } from "@/lib/attendanceFormat";
 import PayrollSummary from "./PayrollSummary";
 import PayrollDailyTable from "./PayrollDailyTable";
 import PayrollPendingTable from "./PayrollPendingTable";
-import { PAYROLL_REASONS } from "./payrollPresentation";
+import { PAYROLL_REASONS, PAYROLL_RULE_ISSUES, duration } from "./payrollPresentation";
 import { compensationText } from "@/lib/employmentLabels";
 
 export default function PayrollWorker({ worker, month }) {
@@ -11,8 +11,12 @@ export default function PayrollWorker({ worker, month }) {
     <p className="px-1 text-xs text-muted-foreground">סוג שכר בתקופה: <span className="font-semibold text-foreground">{compensationText(worker.employment)}</span> · סוג השכר אינו קובע זכאות לשעות נוספות</p>
     {worker.review_weeks.length > 0 && <details className="rounded-xl bg-cream-deep/65 px-4 py-2.5 text-xs">
       <summary className="cursor-pointer font-semibold">נדרש בירור · {worker.review_weeks.length} שבועות</summary>
-      <ul className="mt-2 space-y-2">{worker.review_weeks.map(({ week, reasons }) => <li key={week}>
-        <b>{fmtDay(week)} – {fmtDay(addDays(week, 6))}: </b>{reasons.map((reason) => PAYROLL_REASONS[reason]).join(" ")}
+      <ul className="mt-2 space-y-2">{worker.review_weeks.map(({ week, reasons, affected, arrangement_issue, unresolved_ms, holiday_ms }) => <li key={week}>
+        <b>{fmtDay(week)} – {fmtDay(addDays(week, 6))}</b>
+        {!!unresolved_ms && <span> · שעות מאומתות ללא סיווג: <bdi>{duration(unresolved_ms)}</bdi></span>}
+        {!!holiday_ms && <span> · שעות חג: <bdi>{duration(holiday_ms)}</bdi></span>}
+        {reasons.map((reason) => <p key={reason}>{(reason === "ARRANGEMENT" && PAYROLL_RULE_ISSUES[arrangement_issue]) || PAYROLL_REASONS[reason]}
+          {affected?.[reason]?.length ? ` (${affected[reason].map(fmtDay).join(", ")})` : ""}</p>)}
       </li>)}</ul>
     </details>}
     {worker.days.length > 0 && <PayrollDailyTable days={worker.days} />}

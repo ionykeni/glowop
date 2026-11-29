@@ -8,10 +8,9 @@ import { usePayrollPrep } from "@/hooks/useEmployment";
 import PeriodNav from "@/components/attendance/PeriodNav";
 import { WorkerSelect } from "@/components/attendance/ManagerFilters";
 import { PAYROLL_LEGAL } from "@/components/attendance/payrollPresentation";
-import { payrollXlsxName } from "@/components/attendance/payrollXlsx";
 import PayPrepRow, { LEGAL_COLS } from "./PayPrepRow";
 import { PAY_NOTICE, money } from "./payPrepLabels";
-import { payPrepWorkbook } from "./payPrepXlsx";
+import { payPrepWorkbook, payPrepXlsxName } from "./payPrepXlsx";
 
 const HEAD = ["עובד", "מאומת", ...LEGAL_COLS.map((k) => PAYROLL_LEGAL[k]), "ימים", "לילות מזכים", "תוספת לילה", "בסיס", "תוספות", "רכיבים שחושבו", "סה״כ", "מצב"];
 
@@ -20,7 +19,7 @@ export default function PayrollPrep({ workers }) {
   const [month, setMonth] = useState(current), [workerId, setWorkerId] = useState("");
   const q = usePayrollPrep(month, workerId);
   const label = monthTitle(month);
-  const exportXlsx = () => downloadXlsx(payPrepWorkbook(q.data, label), payrollXlsxName(q.data.report, "הכנת-שכר-חסוי"));
+  const exportXlsx = () => downloadXlsx(payPrepWorkbook(q.data), payPrepXlsxName(q.data));
   return (
     <section className="space-y-4">
       <div className="att-card space-y-3 p-4 sm:p-5">

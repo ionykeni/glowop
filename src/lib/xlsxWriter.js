@@ -1,5 +1,5 @@
 // Minimal, dependency-free .xlsx (Office Open XML) writer. Runs entirely in the browser:
-// no data leaves the device. Uncompressed ZIP (STORE) container with inline strings and RTL sheets.
+// no data leaves the device. Uncompressed ZIP (STORE) container with inline strings.
 const enc = new TextEncoder();
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -35,19 +35,21 @@ export function zipStore(files) {
   return out;
 }
 
-export const XLSX_STYLE = { header: 1, duration: 2, date: 3, datetime: 4, totalDuration: 5, totalText: 6, decimal: 7, money: 8, totalDecimal: 9, totalMoney: 10, title: 11, section: 12, note: 13, review: 14, clock: 15, shortDate: 16, shortDatetime: 17 };
+export const XLSX_STYLE = { header: 1, duration: 2, date: 3, datetime: 4, totalDuration: 5, totalText: 6, totalNumber: 7, totalMoney: 8,
+  clock: 9, headerYomit: 10, headerNight: 11, headerRest: 12, headerPaid: 13, headerOvertime: 14 };
 const namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-const formats = ['[h]:mm', 'dd/mm/yyyy', 'dd/mm/yyyy hh:mm', '0.00', '#,##0.00', 'hh:mm', 'dd/mm', 'dd/mm hh:mm'];
-const fonts = [[10,'252C28'], [10,'345646',1], [16,'345646',1], [12,'345646',1], [9,'6B746E']];
-const fills = ['EDF3ED', 'F8F6F1', 'FFF1D6'];
-const styles = [[0,0,0], [0,1,1], [164,0,0], [165,0,0], [166,0,0], [164,1,1], [0,1,1], [167,0,0], [168,0,0], [167,1,1], [168,1,1], [0,2,0], [0,3,1], [0,4,0], [0,0,3], [169,0,0], [170,0,0], [171,0,0]];
+const formats = ['[h]:mm', 'dd/mm/yyyy', 'dd/mm/yyyy hh:mm', 'hh:mm', '#,##0.00'];
+const fills = ['F3F4F6', 'E8EBEF', 'F2EFEB', 'EAE3F5', 'F8E5D7', 'DDECF8', 'E5EBF3'];
+const styles = [[0,0,0], [0,1,2], [164,0,0], [165,0,0], [166,0,0], [164,1,3], [0,1,3], [1,1,3], [168,1,3], [167,0,0],
+  ...[4,5,6,7,8].map((fill) => [0,1,fill])];
 const STYLES = `${declaration}<styleSheet xmlns="${namespace}">
 <numFmts count="${formats.length}">${formats.map((f,i) => `<numFmt numFmtId="${164+i}" formatCode="${f}"/>`).join('')}</numFmts>
-<fonts count="${fonts.length}">${fonts.map(([size,color,bold]) => `<font>${bold ? '<b/>' : ''}<sz val="${size}"/><color rgb="FF${color}"/><name val="Arial"/></font>`).join('')}</fonts>
+<fonts count="2">${['','<b/>'].map(b => `<font>${b}<sz val="10"/><color rgb="FF222222"/><name val="Arial"/></font>`).join('')}</fonts>
 <fills count="${fills.length+2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills.map(c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`).join('')}</fills>
-<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="${styles.length}">${styles.map(([fmt,font,fill]) => `<xf numFmtId="${fmt}" fontId="${font}" fillId="${fill ? fill+1 : 0}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" horizontal="${fmt ? 'center' : 'right'}" readingOrder="${fmt ? 1 : 2}" wrapText="1"/></xf>`).join('')}</cellXfs>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${['left','right','top','bottom'].map(side => `<${side} style="thin"><color rgb="FFE0E3E7"/></${side}>`).join('')}<diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="${styles.length}">${styles.map(([fmt,font,fill]) => `<xf numFmtId="${fmt}" fontId="${font}" fillId="${fill}" borderId="${fill ? 1 : 0}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="${fmt ? 'right' : 'left'}" readingOrder="0"/></xf>`).join('')}</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
 const esc = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
@@ -57,26 +59,24 @@ const textCell = (ref, text, s) => `<c r="${ref}"${s ? ` s="${s}"` : ""} t="inli
 // Cell: string | number | { v: number, s } | { text: string, s }
 function cellXml(value, ref) {
   if (value == null || value === "") return "";
-  if (typeof value === "object" && "text" in value) return textCell(ref, value.text, value.s);
+  if (typeof value === "object" && "text" in value) return textCell(ref, String(value.text).slice(0, 32767).replace(/[\uD800-\uDBFF]$/, ''), value.s);
   if (typeof value === "object") return Number.isFinite(value.v) ? `<c r="${ref}"${value.s ? ` s="${value.s}"` : ""}><v>${value.v}</v></c>` : "";
   if (typeof value === "number") return Number.isFinite(value) ? `<c r="${ref}"><v>${value}</v></c>` : "";
   return textCell(ref, value);
 }
 
-function sheetXml({ columns, rows, freeze = 0 }) {
-  const merges = [];
-  const body = rows.map(({ cells, merge, height = 20 }, r) => {
+function sheetXml({ columns, rows, filterRows = 0, draft = false }) {
+  const body = rows.map(({ cells }, r) => {
     const n = r + 1;
-    if (merge) merges.push(`<mergeCell ref="A${n}:${colName(merge - 1)}${n}"/>`);
-    return `<row r="${n}" ht="${height}" customHeight="1">${cells.map((v, i) => cellXml(v, `${colName(i)}${n}`)).join('')}</row>`;
+    return `<row r="${n}" ht="19" customHeight="1">${cells.map((v, i) => cellXml(v, `${colName(i)}${n}`)).join('')}</row>`;
   }).join('');
-  return `${declaration}<worksheet xmlns="${namespace}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-<sheetViews><sheetView showGridLines="0" rightToLeft="1" workbookViewId="0">${freeze ? `<pane ySplit="${freeze}" topLeftCell="A${freeze + 1}" activePane="bottomLeft" state="frozen"/>` : ''}</sheetView></sheetViews>
-<sheetFormatPr defaultRowHeight="20"/><cols>${columns.map((width,i) => `<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${body}</sheetData>
-${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}<printOptions horizontalCentered="1"/><pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  return `${declaration}<worksheet xmlns="${namespace}"><sheetPr>${draft ? '<tabColor rgb="FFC9AF83"/>' : ''}<pageSetUpPr fitToPage="1"/></sheetPr>
+<sheetViews><sheetView showGridLines="1" rightToLeft="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="19"/><cols>${columns.map((width,i) => `<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${body}</sheetData>
+${filterRows > 1 ? `<autoFilter ref="A1:${colName(columns.length - 1)}${filterRows}"/>` : ''}<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${draft ? '<headerFooter><oddHeader>&amp;CDRAFT</oddHeader></headerFooter>' : ''}</worksheet>`;
 }
 
-// Sheets supply explicit row styles, merged title spans and optional frozen/printed header rows.
+// Sheets have one header row, with filters limited to the underlying data (not subtotals).
 export function buildXlsx(sheets) {
   const ns = "http://schemas.openxmlformats.org";
   const files = [
