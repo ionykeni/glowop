@@ -15,8 +15,7 @@ const TABS = [
   { id: "clock", label: "שעון", clock: true },
   { id: "history", label: "השעות שלי", clock: true },
   { id: "manage", label: "ניהול", manager: true },
-  { id: "review", label: "משמרות לבדיקה", manager: true },
-  { id: "requests", label: "בקשות תיקון שעות", manager: true },
+  { id: "requests", label: "בקשות ותיקונים", manager: true },
   { id: "report", label: "דוחות", manager: true },
   { id: "payroll", label: "דוח שעות לשכר", manager: true },
 ];
@@ -24,12 +23,14 @@ const TABS = [
 export default function Attendance() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  const [tab, setTab] = useState(() => params.get("tab"));
-  // Notification links (?tab=review&record=…) also work when this page is already open.
-  useEffect(() => { const t = new URLSearchParams(location.search).get("tab"); if (t) setTab(t); }, [location.search]);
+  // Old notification links used ?tab=review; the review queue now lives inside "requests".
+  const tabParam = () => { const t = new URLSearchParams(location.search).get("tab"); return t === "review" ? "requests" : t; };
+  const [tab, setTab] = useState(tabParam);
+  // Notification links (?tab=requests&record=…) also work when this page is already open.
+  useEffect(() => { const t = tabParam(); if (t) setTab(t); }, [location.search]);
   const { data, isLoading, error } = useAttendanceStatus();
   const caller = data?.caller;
-  const counts = { requests: data?.pending_requests || 0, review: data?.review_count || 0 };
+  const counts = { requests: data?.actionable_count ?? ((data?.pending_requests || 0) + (data?.review_count || 0)) };
   const tabs = caller ? TABS.filter((t) => (t.clock && caller.can_clock) || (t.manager && caller.is_manager))
     .map((t) => (t.id in counts ? { ...t, count: counts[t.id] } : t)) : [];
   const current = tabs.find((t) => t.id === tab)?.id || tabs[0]?.id;
@@ -48,10 +49,14 @@ export default function Attendance() {
       {data && current === "clock" && <ClockPanel status={data} />}
       {data && current === "history" && <MyAttendanceHistory />}
       {data && current === "manage" && <ManagerDayView />}
-      {data && caller?.is_manager && current === "review" && <ReviewQueue focusId={params.get("record")} />}
       {data && current === "report" && <AttendanceReport />}
       {data && caller?.is_manager && current === "payroll" && <PayrollHoursReport />}
-      {data && current === "requests" && <ManagerRequests />}
+      {data && caller?.is_manager && current === "requests" && (
+        <div className="space-y-6">
+          <ManagerRequests />
+          <ReviewQueue focusId={params.get("record")} />
+        </div>
+      )}
     </div>
     </div>
   );

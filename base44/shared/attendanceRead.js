@@ -3,7 +3,7 @@ import { localToUtcMs, localDateOf, localTimeOf, addDays, weekStartOf, isDate } 
 import { presentRecord, isId } from './attendancePolicy.js';
 import { buildAttendanceTotals } from './attendanceReport.js';
 import { closeIfExpired } from './attendanceSession.js';
-import { openRequestsByRecord, pendingCount, presentRequest, OPEN_STATUSES } from './attendanceRequests.js';
+import { openRequestsByRecord, openRequests, presentRequest, OPEN_STATUSES } from './attendanceRequests.js';
 import { buildComparison } from './attendanceComparison.js';
 
 // Employee views mark records that have a correction request awaiting manager approval.
@@ -49,16 +49,20 @@ const unresolvedAutoClosed = (db) => db.AttendanceRecord.filter({ status: 'AUTO_
 
 export async function reviewQueue(db, caller, now = new Date()) {
   if (!caller.access.isManager) return bad(403, 'זמין למנהלים בלבד');
-  const rows = await unresolvedAutoClosed(db);
+  const [rows, open] = await Promise.all([unresolvedAutoClosed(db), openRequests(db)]);
+  const withRequest = new Set(open.map((r) => r.attendance_record_id).filter(Boolean));
   return {
-    items: rows.map((r) => ({ ...presentRecord(r, now.getTime()), auto_closed_at: r.auto_closed_at || null, review_reason: REVIEW_REASON })),
+    items: rows.map((r) => ({ ...presentRecord(r, now.getTime()), auto_closed_at: r.auto_closed_at || null, review_reason: REVIEW_REASON, has_open_request: withRequest.has(r.id) })),
     limited: rows.length >= REVIEW_LIMIT,
   };
 }
 
 export async function myStatus(db, caller, now = new Date()) {
-  const [pending, review] = caller.access.isManager ? await Promise.all([pendingCount(db), unresolvedAutoClosed(db)]) : [0, []];
-  const base = { server_now: now.toISOString(), caller: callerView(caller), pending_requests: pending, review_count: review.length };
+  const [openAll, review] = caller.access.isManager ? await Promise.all([openRequests(db), unresolvedAutoClosed(db)]) : [[], []];
+  // One actionable item per record: an auto-closed shift that also has an open employee request is counted once.
+  const withRequest = new Set(openAll.map((r) => r.attendance_record_id).filter(Boolean));
+  const base = { server_now: now.toISOString(), caller: callerView(caller), pending_requests: openAll.length, review_count: review.length,
+    actionable_count: openAll.length + review.filter((r) => !withRequest.has(r.id)).length };
   if (!caller.access.canClock) return base;
   const workerId = caller.profile.id;
   let active = await db.AttendanceRecord.filter({ worker_profile_id: workerId, status: 'ACTIVE' }, 'effective_start_at', 5);

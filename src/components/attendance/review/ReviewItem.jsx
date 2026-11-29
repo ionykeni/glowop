@@ -17,6 +17,7 @@ export default function ReviewItem({ item, focused }) {
   return (
     <div ref={ref} className={`px-5 py-4 space-y-3 transition-colors ${focused ? "bg-sage/50" : "hover:bg-cream/50"}`}>
       <ReviewDetails item={item} />
+      {item.has_open_request && <p className="text-xs text-muted-foreground">לעובד יש גם בקשת תיקון ממתינה למשמרת זו (בבקשות עובדים).</p>}
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" variant="outline" className={pill} onClick={() => open("confirm")}><CheckCheck className="w-3.5 h-3.5" />אישור 13 שעות</Button>
         <Button size="sm" variant="outline" className={pill} onClick={() => open("end")}><Clock3 className="w-3.5 h-3.5" />תיקון שעת יציאה</Button>

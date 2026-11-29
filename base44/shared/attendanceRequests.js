@@ -174,7 +174,8 @@ export async function openRequestsByRecord(db, workerId) {
   return Object.fromEntries(rows.filter((r) => r.attendance_record_id).map((r) => [r.attendance_record_id, presentRequest(r)]));
 }
 
-export const pendingCount = async (db) => (await db.AttendanceCorrectionRequest.filter({ status: { $in: OPEN_STATUSES } }, 'requested_at', 200)).length;
+export const openRequests = (db) => db.AttendanceCorrectionRequest.filter({ status: { $in: OPEN_STATUSES } }, 'requested_at', 200);
+export const pendingCount = async (db) => (await openRequests(db)).length;
 
 export async function managerRequests(db, caller) {
   if (!caller.access.isManager) return bad(403, 'זמין למנהלים בלבד');

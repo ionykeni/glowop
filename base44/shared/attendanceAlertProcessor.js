@@ -1,4 +1,5 @@
-import { buildAttendanceAlerts, GRACE, HOUR } from './attendanceAlertRules.js';
+import { buildAttendanceAlerts, GRACE, HOUR, AUTO_CLOSED_EVENT } from './attendanceAlertRules.js';
+import { resolveAutoCloseNotifications } from './attendanceCorrection.js';
 import { addDays, localDateOf } from './workScheduleReport.js';
 import { withLeaseLock } from './leaseLock.js';
 import { dispatchInApp } from './notificationDelivery.js';
@@ -54,6 +55,13 @@ export async function processAttendanceAlerts(db, nowFn = Date.now) {
   return withLeaseLock(db, 'AttendanceNotificationLock', 'ATTENDANCE_ALERTS', async () => {
     const now = nowFn();
     const events = await scanAttendanceAlerts(db, now);
-    return { candidates: events.length, ...await dispatchInApp(db, events, iso(now)) };
+    const result = await dispatchInApp(db, events, iso(now));
+    // A manager may resolve an auto-closed record between this scan's read and its write: settle any notice just created for it.
+    const autoIds = [...new Set(events.filter((e) => e.event_type === AUTO_CLOSED_EVENT).map((e) => e.attendance_record_id))];
+    for (const id of autoIds) {
+      const rec = await db.AttendanceRecord.get(id);
+      if (rec.status !== 'AUTO_CLOSED' || rec.needs_review === false) await resolveAutoCloseNotifications(db, id, new Date(now));
+    }
+    return { candidates: events.length, ...result };
   }, { leaseMs: 6 * 60 * 1000, attempts: 1 });
 }

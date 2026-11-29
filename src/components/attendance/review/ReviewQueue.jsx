@@ -1,33 +1,30 @@
-import { Loader2, CheckCircle2 } from "lucide-react";
+import { Loader2, Clock3 } from "lucide-react";
 import ReviewItem from "./ReviewItem";
 import { useReviewQueue } from "@/hooks/useAttendance";
 
-// Unresolved 13-hour automatic closures (all dates). Hours here are not verified until a manager decides.
+// Section B of "בקשות ותיקונים": unresolved 13-hour automatic closures (all dates).
+// Hours here are not verified until a manager decides.
 export default function ReviewQueue({ focusId }) {
   const { data, isLoading, error } = useReviewQueue();
-  if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
-  if (error) return <p className="text-sm text-destructive">{error.message}</p>;
   const items = data?.items || [];
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground px-1">משמרות שנסגרו אוטומטית לאחר 13 שעות. עד להחלטת מנהל הן אינן נספרות כשעות מאומתות לשכר.</p>
-      {items.length === 0 ? (
-        <div className="att-card p-8 text-center space-y-2">
-          <CheckCircle2 className="w-8 h-8 mx-auto text-sage-foreground" />
-          <p className="text-sm font-semibold">אין משמרות הממתינות לבדיקה</p>
-        </div>
+    <section className="rounded-3xl border border-amber-200/60 bg-amber-50/40 p-3 sm:p-4 space-y-3">
+      <h2 className="flex items-center gap-2 px-1 text-sm font-semibold">
+        <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-100/70 text-amber-700"><Clock3 className="h-4 w-4" /></span>
+        משמרות שנסגרו אוטומטית
+        {items.length > 0 && <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800 tabular-nums">{items.length}</span>}
+      </h2>
+      <p className="text-xs text-muted-foreground px-1">נסגרו לאחר 13 שעות ללא יציאה. עד להחלטת מנהל אינן נספרות כשעות מאומתות לשכר.</p>
+      {isLoading && <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>}
+      {error && <p className="text-sm text-destructive px-1">{error.message}</p>}
+      {data && (items.length === 0 ? (
+        <p className="py-4 text-center text-sm text-muted-foreground">אין משמרות הממתינות לבדיקה</p>
       ) : (
-        <div className="att-card overflow-hidden">
-          <p className="att-head text-red-700">
-            <span>נסגרו אוטומטית — ממתינות להחלטה</span>
-            <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-card px-2 text-xs tabular-nums ring-1 ring-warm-line/60">{items.length}</span>
-          </p>
-          <div className="att-divide">
-            {items.map((r) => <ReviewItem key={r.id} item={r} focused={r.id === focusId} />)}
-          </div>
+        <div className="att-card overflow-hidden att-divide">
+          {items.map((r) => <ReviewItem key={r.id} item={r} focused={r.id === focusId} />)}
         </div>
-      )}
-      {data?.limited && <p className="text-xs text-amber-700">מוצגות 500 המשמרות האחרונות בלבד.</p>}
-    </div>
+      ))}
+      {data?.limited && <p className="text-xs text-amber-700 px-1">מוצגות 500 המשמרות האחרונות בלבד.</p>}
+    </section>
   );
 }

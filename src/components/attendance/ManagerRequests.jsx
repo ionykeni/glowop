@@ -8,11 +8,15 @@ export default function ManagerRequests() {
   if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   if (error) return <p className="text-sm text-destructive">{error.message}</p>;
   return (
-    <div className={`space-y-4 transition-opacity ${isFetching ? "opacity-60" : ""}`}>
+    <section className={`space-y-3 transition-opacity ${isFetching ? "opacity-60" : ""}`}>
+      <h2 className="flex items-center gap-2 px-1 text-sm font-semibold">
+        <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sage text-sage-foreground"><Inbox className="h-4 w-4" /></span>
+        בקשות עובדים
+        {data.pending.length > 0 && <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white tabular-nums">{data.pending.length}</span>}
+      </h2>
       <div className="att-card overflow-hidden">
         <p className="att-head">
           <span>ממתינות לאישור</span>
-          {data.pending.length > 0 && <span className="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-red-500 px-2 text-xs font-bold text-white tabular-nums">{data.pending.length}</span>}
         </p>
         {data.pending.length === 0 ? (
           <div className="py-12 text-center text-sm text-muted-foreground">
@@ -29,6 +33,6 @@ export default function ManagerRequests() {
           <div className="att-divide">{data.recent.map((r) => <RequestCard key={r.id} request={r} decided />)}</div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

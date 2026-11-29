@@ -115,7 +115,7 @@ test('13-hour auto-close: employee + Ionathan + Shahaf, exact texts, linked to t
   assert.equal(worker.link, '/attendance?tab=history&record=rec13');
   for (const m of list.filter((e) => e.recipient_user_id !== 'staff')) {
     assert.equal(m.body, 'המשמרת של עובד בדיקה נסגרה אוטומטית לאחר 13 שעות. יש לאשר את השעות או לתקן את שעת היציאה.');
-    assert.equal(m.link, '/attendance?tab=review&record=rec13');
+    assert.equal(m.link, '/attendance?tab=requests&record=rec13');
     assert.equal(m.folder, 'inbox');
   }
   assert.ok(list.every((e) => e.attendance_record_id === 'rec13'));
@@ -138,6 +138,20 @@ test('13-hour auto-close: repeated scans store exactly one notice per recipient;
   assert.ok(own.items.some((x) => x.event_type === 'AUTO_CLOSED_13H'));
   const other = await attendanceNotificationInbox(db.AttendanceNotification, 'staff', { action: 'list', folder: 'general' }, undefined, 'someone-else');
   assert.equal(other.items.length, 0);
+});
+
+test('13-hour auto-close: a record resolved between scan read and write leaves no actionable notice', async () => {
+  const db = fakeDb();
+  db.AttendanceRecord.rows.push(autoRec({ status: 'CLOSED', needs_review: false }));
+  const fresh = db.AttendanceRecord.filter;
+  db.AttendanceRecord.filter = async (q, o) => (q.status ? { items: [autoRec()], has_more: false } : fresh(q, o));
+  await processAttendanceAlerts(db, () => t('21:10'));
+  const rows = db.AttendanceNotification.rows.filter((r) => r.event_type === 'AUTO_CLOSED_13H');
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((r) => r.resolved_at && r.status === 'read'));
+  db.AttendanceRecord.filter = fresh;
+  await processAttendanceAlerts(db, () => t('21:15'));
+  assert.equal(db.AttendanceNotification.rows.filter((r) => r.event_type === 'AUTO_CLOSED_13H').length, 3, 'later scans add nothing');
 });
 
 test('simultaneous and later scans do not duplicate, and interrupted delivery bookkeeping is recovered', async () => {

@@ -130,7 +130,7 @@ export function buildAttendanceAlerts({ now, attendance, shifts, schedules, prof
       ...base, body: AUTO_CLOSED_WORKER_TEXT, link: `/attendance?tab=history&record=${r.id}`, folder: 'general',
     });
     for (const manager of managers) emit(AUTO_CLOSED_EVENT, ['MANAGER', r.id], manager, closedAt, {
-      ...base, subject_name: name, body: autoClosedManagerText(name), link: `/attendance?tab=review&record=${r.id}`, folder: 'inbox',
+      ...base, subject_name: name, body: autoClosedManagerText(name), link: `/attendance?tab=requests&record=${r.id}`, folder: 'inbox',
     });
   }
   for (const s of shifts) {

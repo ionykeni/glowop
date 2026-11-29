@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { clockIn, clockOut, closeExpiredSessions } from "./attendanceSession.js";
 import { saveCorrection, resolveAutoClose } from "./attendanceCorrection.js";
 import { submitRequest, approveRequest } from "./attendanceRequests.js";
-import { reviewQueue, recordAudit } from "./attendanceRead.js";
+import { reviewQueue, recordAudit, myStatus } from "./attendanceRead.js";
 import { canManageAttendance } from "./attendanceAuth.js";
 import { buildPayrollDays } from "./payrollHoursSessions.js";
 import { payrollRange } from "./payrollHoursCalendar.js";
@@ -167,6 +167,20 @@ test("approved employee correction is verified immediately with no second approv
   assert.equal(db.AttendanceCorrection.rows[0].source_request_id, sub.request.id);
   assert.ok(settled(db, rec).every((n) => n.resolved_at));
   assert.equal(verifiedMs(db), 600 * 60000);
+});
+
+test("merged tab counter: requests + auto-closed shifts, a record with both counted once", async () => {
+  const db = makeDb();
+  const rec = await autoClosed(db);
+  let s = await myStatus(db, admin, NOW);
+  assert.deepEqual([s.pending_requests, s.review_count, s.actionable_count], [0, 1, 1]);
+  await submitRequest(db, emp1, { type: "EDIT", recordId: rec.id, input: { date: "2026-11-23", start_time: "08:00", end_time: "18:00" }, requestKey: rid(), now: NOW });
+  s = await myStatus(db, admin, NOW);
+  assert.deepEqual([s.pending_requests, s.review_count, s.actionable_count], [1, 1, 1], "same record: one actionable item");
+  assert.equal((await reviewQueue(db, admin, NOW)).items[0].has_open_request, true);
+  await submitRequest(db, emp1, { type: "ADD", input: { date: "2026-11-22", start_time: "08:00", end_time: "12:00" }, requestKey: rid(), now: NOW });
+  s = await myStatus(db, admin, NOW);
+  assert.deepEqual([s.pending_requests, s.review_count, s.actionable_count], [2, 1, 2]);
 });
 
 test("normal clock-in/out is unaffected: verified immediately, never queued", async () => {
