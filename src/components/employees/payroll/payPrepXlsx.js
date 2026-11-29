@@ -1,47 +1,38 @@
-// Confidential payroll-preparation workbook (employment managers only). Same two-sheet structure as the
-// general export, with pay columns appended to the summary and team subtotals. Values copied from the server; no recalculation.
-import { buildXlsx, XLSX_STYLE as S } from "../../../lib/xlsxWriter.js";
-import { COMPENSATION_LABELS } from "../../../lib/employmentLabels.js";
-import { WORKER_TEAMS } from "../../../lib/workScheduleConfig.js";
-import { detailSheet, summaryColumns, summaryRow, LEGAL_KEYS, SUMMARY_COLUMNS } from "../../attendance/payrollXlsx.js";
-import { NO_TOTAL, PAY_FLAGS, unpricedText } from "./payPrepLabels.js";
+// Confidential payload only. The shared attendance workbook never reads monetary fields.
+import { buildXlsx, XLSX_STYLE as S } from '../../../lib/xlsxWriter.js';
+import { COMPENSATION_LABELS } from '../../../lib/employmentLabels.js';
+import { payrollSheets } from '../../attendance/payrollWorkbookLayout.js';
+import { dur, line, metric } from '../../attendance/payrollWorkbookCells.js';
+import { PAYROLL_LEGAL } from '../../attendance/payrollPresentation.js';
+import { PAY_FLAGS } from './payPrepLabels.js';
 
-export const PAY_COLUMNS = ["צוות", "משמרות יומיות שנספרו", "משמרות לילה מזכות", "תוספת לילה חוזית", "שכר בסיס", "תוספות (שעות נוספות / מנוחה)",
-  "רכיבים שחושבו (הערכה)", "סה״כ (רק ללא חוסרים)", "לא תומחר", "מצב", "חוסרים לבדיקה"];
-const teamName = (id) => WORKER_TEAMS.find((t) => t.id === id)?.label || "אחר";
-const m = (v, total) => (v == null ? null : { v, s: total ? S.totalMoney : S.money });
-
-function payCells(p, total = false) {
-  return [teamName(p.team), p.daily_shifts, p.night_shifts == null ? "לא נספר" : p.night_shifts, m(p.night_allowance, total),
-    m(p.base_pay, total), m(p.premium_pay, total), m(p.calculated_pay, total), p.total_pay == null ? NO_TOTAL : m(p.total_pay, total),
-    unpricedText(p.unpriced), p.complete ? "ללא חוסרים ידועים – לבדיקת חשב שכר" : "טיוטה – נדרש בירור", p.flags.map((f) => PAY_FLAGS[f] || f).join(" | ")];
+const money = (v) => v == null ? null : { v, s: S.money };
+const priced = (label, v) => metric(`${label} (₪)`, money(v), S.note);
+function amounts(p) {
+  return [priced('רכיבים שחושבו (הערכה)', p.calculated_pay || null), p.total_pay == null
+    ? line('לא נקבע — נדרש בירור', S.review) : priced('סה״כ לתשלום', p.total_pay)];
 }
 
-function teamTotal(rows, team) {
-  const acc = { hours: { verified: 0, active: 0, unverified: 0, pending: 0 }, legal: Object.fromEntries(LEGAL_KEYS.map((k) => [k, 0])), pending_count: 0, worked_days: 0,
-    team, daily_shifts: 0, night_shifts: 0, night_allowance: 0, base_pay: 0, premium_pay: 0, calculated_pay: 0, complete: true, flags: [], unpriced: [] };
-  for (const { w, p } of rows) {
-    for (const k of Object.keys(acc.hours)) acc.hours[k] += w.hours[k];
-    for (const k of LEGAL_KEYS) acc.legal[k] += w.legal[k];
-    acc.pending_count += w.pending_count; acc.worked_days += w.worked_days;
-    for (const k of ["daily_shifts", "night_shifts", "night_allowance", "base_pay", "premium_pay", "calculated_pay"]) acc[k] += p[k] || 0;
-    acc.complete &&= p.complete;
-  }
-  return { ...acc, total_pay: acc.complete ? acc.calculated_pay : null };
+function employeePay(p) {
+  if (!p) return [];
+  const rows = p.lines.flatMap((l) => [line(`${COMPENSATION_LABELS[l.compensation_type]} · ${l.effective_from || ''}${l.effective_through ? ` עד ${l.effective_through}` : ''}`),
+    ...(l.base_rate != null ? [priced(l.compensation_type === 'DAILY' ? 'תעריף חוזי ליום מזכה' : 'תעריף לשעת בסיס', l.base_rate)] : []),
+    ...(l.base_hours_ms ? [metric('שעות שתומחרו בבסיס', dur(l.base_hours_ms), S.note)] : []),
+    ...(l.base_pay != null && l.base_pay !== 0 ? [priced('שכר בסיס', l.base_pay)] : []),
+    ...(l.global_overtime_pay ? [priced('רכיב שעות נוספות גלובלי', l.global_overtime_pay)] : []),
+    ...(l.premium_components || []).map((c) => metric(`${PAYROLL_LEGAL[c.key]} · תוספת (₪)`, money(c.amount), S.note, `${c.factor} × ₪${c.rate} × שעות`)),
+    ...(l.compensation_type === 'DAILY' && l.days ? [metric('YOMIT · ימי התחלה לבדיקה (לא לתשלום)', l.days, S.review)] : []),
+    ...(l.night_shifts ? [metric('NIGHT · משמרות מזכות', l.night_shifts, S.note), priced('תעריף תוספת לילה למשמרת', l.night_rate), priced('תוספת לילה חוזית', l.night_allowance)] : [])]);
+  const unpriced = p.unpriced || [];
+  return [line('הכנת שכר · רכיבים לפי תקופת תחולה', S.section), ...rows, ...amounts(p),
+    ...unpriced.flatMap((u) => [line(`לא תומחר: ${PAY_FLAGS[u.code] || u.code}`, S.review), ...(u.ms ? [metric('משך שלא תומחר', dur(u.ms), S.review)] : [])]),
+    ...p.flags.filter((f) => !unpriced.some((u) => u.code === f)).map((f) => line(PAY_FLAGS[f] || f, S.review))];
 }
 
-export function payPrepWorkbook({ report, pay }, label) {
+export function payPrepWorkbook({ report, pay, teams }, label) {
   const byId = new Map(pay.map((p) => [p.worker_profile_id, p]));
-  const rows = report.workers.map((w) => ({ w, p: byId.get(w.id) }));
-  const comp = (p) => [...new Set(p.lines.map((l) => COMPENSATION_LABELS[l.compensation_type]))].join(" / ") || "לא הוגדר";
-  const summary = rows.map(({ w, p }) => [...summaryRow(w.full_name, label, comp(p), w), ...payCells(p)]);
-  if (!report.worker_id) {
-    for (const team of [...new Set(pay.map((p) => p.team))]) {
-      const t = teamTotal(rows.filter((r) => r.p.team === team), team);
-      summary.push([...summaryRow(`סה״כ צוות ${teamName(team)}`, label, "", t, true), ...payCells(t, true)]);
-    }
-    const all = teamTotal(rows, "");
-    summary.push([...summaryRow("סה״כ כל העובדים", label, "", all, true), ...payCells({ ...all, team: "" }, true).map((c, i) => (i === 0 ? "" : c))]);
-  }
-  return buildXlsx([{ name: "סיכום עובדים", columns: summaryColumns([...SUMMARY_COLUMNS, ...PAY_COLUMNS]), rows: summary }, detailSheet(report.workers)]);
+  const totals = { calculated_pay: pay.reduce((n, p) => n + p.calculated_pay, 0),
+    total_pay: pay.length && pay.every((p) => p.total_pay != null) ? pay.reduce((n, p) => n + p.total_pay, 0) : null };
+  return buildXlsx(payrollSheets(report, label, { teams, includeWorker: (w) => byId.get(w.id)?.lines.some((l) => l.compensation_type.startsWith('MONTHLY')),
+    employeeRows: (w) => employeePay(byId.get(w.id)), totalRows: (t) => t === null ? [] : amounts(t || totals) }));
 }

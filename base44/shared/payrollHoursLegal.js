@@ -5,10 +5,8 @@
 import { addDays, localToUtcMs } from './workScheduleReport.js';
 import { MINUTE, instant, validDate, span } from './payrollHoursCalendar.js';
 
-// weekly_rest = reviewed weekly-rest time within the daily limit; weekly_rest_ot175/200 = the part of it beyond
-// the reviewed daily limit (first two overtime hours of the day, then the rest), counted chronologically.
+// Reviewed weekly-rest time carries the rest premium; qualifying daily or weekly overtime adds its tier.
 export const emptyLegal = () => ({ regular: 0, overtime125: 0, overtime150: 0, weekly_rest: 0, weekly_rest_ot175: 0, weekly_rest_ot200: 0, holiday: 0, unresolved: 0 });
-export const sumSpans = (parts) => parts.reduce((total, p) => total + p.end - p.start, 0);
 const minuteLimit = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 
 function reviewedWeek(arrangements, week) {
@@ -35,33 +33,35 @@ function specialPieces(p, windows) {
   return points.slice(1).map((end, i) => {
     const start = points[i];
     const kinds = new Set(relevant.filter((w) => w.start < end && w.end > start).map((w) => w.kind));
-    return { start, end, kind: kinds.size > 1 ? 'unresolved' : [...kinds][0] };
+    return { start, end, recordId: p.recordId, kind: kinds.size > 1 ? 'unresolved' : [...kinds][0] };
   });
 }
 
-// One chronological pass over the whole day (ordinary, weekly-rest and holiday time together) against the
-// reviewed daily limit. Every minute is classified exactly once:
-//  - ordinary within the limit → regular (subject to the weekly quota); beyond it → 125% / 150%
-//  - weekly rest within the limit → weekly_rest (150%); beyond it → 175% / 200%
-//  - holiday / ambiguous-window time → never priced, but it still consumes the daily limit and overtime hours.
-// The "first two overtime hours of the day" are shared across all time in chronological order. Ordinary time
-// above the weekly quota is weekly overtime and takes the day's remaining first-two-hour allowance afterwards.
-function classifyDay(pieces, limit, totals, week) {
-  let used = 0, overtime = 0, within = 0;
-  const tier = (ms) => { const first = Math.min(ms, Math.max(0, 120 * MINUTE - overtime)); overtime += ms; return [first, ms - first]; };
+// Daily overtime first. Apply the remaining weekly quota to non-daily-overtime ordinary and rest time
+// in chronological order. The overtime tier is shared on that date; a minute is assigned only once.
+function classifyDay(pieces, limit, add, week) {
+  let used = 0, overtime = 0;
+  const within = [];
+  const tier = (p, ms) => {
+    const first = Math.min(ms, Math.max(0, 120 * MINUTE - overtime));
+    overtime += ms;
+    const rest = p.kind === 'weekly_rest';
+    add(p, rest ? 'weekly_rest_ot175' : 'overtime125', first);
+    add(p, rest ? 'weekly_rest_ot200' : 'overtime150', ms - first);
+  };
   for (const p of [...pieces].sort((a, b) => a.start - b.start)) {
     const len = p.end - p.start, inside = Math.max(0, Math.min(limit - used, len)), over = len - inside;
     used += len;
-    if (p.kind === 'holiday' || p.kind === 'unresolved') { totals[p.kind] += len; tier(over); continue; }
-    const [first, rest] = tier(over);
-    if (p.kind === 'weekly_rest') { totals.weekly_rest += inside; totals.weekly_rest_ot175 += first; totals.weekly_rest_ot200 += rest; }
-    else { within += inside; totals.overtime125 += first; totals.overtime150 += rest; }
+    if (p.kind === 'holiday' || p.kind === 'unresolved') { add(p, p.kind, len); overtime += over; continue; }
+    if (inside) within.push({ p, inside });
+    tier(p, over);
   }
-  totals.regular = Math.min(within, week.remaining);
-  week.remaining -= totals.regular;
-  const [first, rest] = tier(within - totals.regular);
-  totals.overtime125 += first;
-  totals.overtime150 += rest;
+  for (const { p, inside } of within) {
+    const regular = Math.min(inside, week.remaining);
+    week.remaining -= regular;
+    add(p, p.kind === 'weekly_rest' ? 'weekly_rest' : 'regular', regular);
+    tier(p, inside - regular);
+  }
 }
 
 // Any of these means a threshold or the time itself is unverified: the whole week stays unresolved (no premiums).
@@ -70,25 +70,39 @@ const BLOCKING = ['ARRANGEMENT', 'ATTENDANCE', 'NIGHT', 'DAILY_LIMIT'];
 
 export function classifyPayrollWeek(week, days, arrangements) {
   const rule = reviewedWeek(arrangements, week);
-  const result = new Map();
-  const reasons = new Set();
+  const result = new Map(), records = new Map();
+  const reasons = new Set(), affected = new Map();
+  const mark = (reason, date) => {
+    reasons.add(reason);
+    if (!affected.has(reason)) affected.set(reason, []);
+    affected.get(reason).push(date);
+  };
   if (!rule) reasons.add('ARRANGEMENT');
-  if (days.some((day) => day.review)) reasons.add('ATTENDANCE');
   for (const day of days) {
+    if (day.review) mark('ATTENDANCE', day.date);
     const night = day.verified.reduce((n, p) => n + span(p.start, p.end, localToUtcMs(day.date), localToUtcMs(day.date, '06:00'))
       + span(p.start, p.end, localToUtcMs(day.date, '22:00'), localToUtcMs(addDays(day.date, 1))), 0);
-    if (day.overnight || night >= 120 * MINUTE) reasons.add('NIGHT');
-    if (rule && day.verified.length && !rule.limits.has(day.date)) reasons.add('DAILY_LIMIT');
+    if (day.overnight || night >= 120 * MINUTE) mark('NIGHT', day.date);
+    if (rule && day.verified.length && !rule.limits.has(day.date)) mark('DAILY_LIMIT', day.date);
   }
   const prepared = days.map((d) => ({ ...d, pieces: rule ? d.verified.flatMap((p) => specialPieces(p, rule.windows)) : d.verified }));
-  if (prepared.some((d) => d.pieces.some((p) => p.kind))) reasons.add('SPECIAL');
+  for (const day of prepared) if (day.pieces.some((p) => p.kind)) mark('SPECIAL', day.date);
   const blocked = [...reasons].some((r) => BLOCKING.includes(r));
   const quota = { remaining: rule?.weekly ?? 0 };
   for (const day of prepared) {
     const totals = emptyLegal();
-    if (blocked) totals.unresolved = sumSpans(day.pieces);
-    else if (day.pieces.length) classifyDay(day.pieces, rule.limits.get(day.date), totals, quota);
+    const perRecord = new Map();
+    const add = (p, category, ms) => {
+      if (!ms) return;
+      totals[category] += ms;
+      if (!p.recordId) return;
+      if (!perRecord.has(p.recordId)) perRecord.set(p.recordId, emptyLegal());
+      perRecord.get(p.recordId)[category] += ms;
+    };
+    if (blocked) for (const p of day.pieces) add(p, 'unresolved', p.end - p.start);
+    else if (day.pieces.length) classifyDay(day.pieces, rule.limits.get(day.date), add, quota);
     result.set(day.date, totals);
+    records.set(day.date, perRecord);
   }
-  return { days: result, reasons: [...reasons] };
+  return { days: result, records, reasons: [...reasons], affected: Object.fromEntries(affected) };
 }

@@ -35,16 +35,19 @@ export function zipStore(files) {
   return out;
 }
 
-// Style ids (cellXfs index) available to cells: { v: number, s: XLSX_STYLE.x }
-// duration = 24h-based elapsed time [hh]:mm; decimal = decimal hours (01:30 → 1.50); money = NIS with 2 decimals (display only).
-export const XLSX_STYLE = { header: 1, duration: 2, date: 3, datetime: 4, totalDuration: 5, totalText: 6, decimal: 7, money: 8, totalDecimal: 9, totalMoney: 10 };
-const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="5"><numFmt numFmtId="164" formatCode="[hh]:mm"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/><numFmt numFmtId="166" formatCode="dd/mm/yyyy hh:mm"/><numFmt numFmtId="167" formatCode="0.00"/><numFmt numFmtId="168" formatCode="#,##0.00"/></numFmts>
-<fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts>
-<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7F2EA"/><bgColor indexed="64"/></patternFill></fill></fills>
-<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="11"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="167" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="168" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/></cellXfs>
+export const XLSX_STYLE = { header: 1, duration: 2, date: 3, datetime: 4, totalDuration: 5, totalText: 6, decimal: 7, money: 8, totalDecimal: 9, totalMoney: 10, title: 11, section: 12, note: 13, review: 14, clock: 15, shortDate: 16, shortDatetime: 17 };
+const namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const formats = ['[h]:mm', 'dd/mm/yyyy', 'dd/mm/yyyy hh:mm', '0.00', '#,##0.00', 'hh:mm', 'dd/mm', 'dd/mm hh:mm'];
+const fonts = [[10,'252C28'], [10,'345646',1], [16,'345646',1], [12,'345646',1], [9,'6B746E']];
+const fills = ['EDF3ED', 'F8F6F1', 'FFF1D6'];
+const styles = [[0,0,0], [0,1,1], [164,0,0], [165,0,0], [166,0,0], [164,1,1], [0,1,1], [167,0,0], [168,0,0], [167,1,1], [168,1,1], [0,2,0], [0,3,1], [0,4,0], [0,0,3], [169,0,0], [170,0,0], [171,0,0]];
+const STYLES = `${declaration}<styleSheet xmlns="${namespace}">
+<numFmts count="${formats.length}">${formats.map((f,i) => `<numFmt numFmtId="${164+i}" formatCode="${f}"/>`).join('')}</numFmts>
+<fonts count="${fonts.length}">${fonts.map(([size,color,bold]) => `<font>${bold ? '<b/>' : ''}<sz val="${size}"/><color rgb="FF${color}"/><name val="Arial"/></font>`).join('')}</fonts>
+<fills count="${fills.length+2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills.map(c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`).join('')}</fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="${styles.length}">${styles.map(([fmt,font,fill]) => `<xf numFmtId="${fmt}" fontId="${font}" fillId="${fill ? fill+1 : 0}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" horizontal="${fmt ? 'center' : 'right'}" readingOrder="${fmt ? 1 : 2}" wrapText="1"/></xf>`).join('')}</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
 const esc = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
@@ -60,20 +63,26 @@ function cellXml(value, ref) {
   return textCell(ref, value);
 }
 
-function sheetXml({ columns, rows }) {
-  const header = `<row r="1">${columns.map((c, i) => textCell(`${colName(i)}1`, c.title, XLSX_STYLE.header)).join("")}</row>`;
-  const body = rows.map((row, r) => `<row r="${r + 2}">${row.map((v, i) => cellXml(v, `${colName(i)}${r + 2}`)).join("")}</row>`).join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 14}" customWidth="1"/>`).join("")}</cols><sheetData>${header}${body}</sheetData></worksheet>`;
+function sheetXml({ columns, rows, freeze = 0 }) {
+  const merges = [];
+  const body = rows.map(({ cells, merge, height = 20 }, r) => {
+    const n = r + 1;
+    if (merge) merges.push(`<mergeCell ref="A${n}:${colName(merge - 1)}${n}"/>`);
+    return `<row r="${n}" ht="${height}" customHeight="1">${cells.map((v, i) => cellXml(v, `${colName(i)}${n}`)).join('')}</row>`;
+  }).join('');
+  return `${declaration}<worksheet xmlns="${namespace}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<sheetViews><sheetView showGridLines="0" rightToLeft="1" workbookViewId="0">${freeze ? `<pane ySplit="${freeze}" topLeftCell="A${freeze + 1}" activePane="bottomLeft" state="frozen"/>` : ''}</sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="20"/><cols>${columns.map((width,i) => `<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${body}</sheetData>
+${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}<printOptions horizontalCentered="1"/><pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
 }
 
-// sheets: [{ name, columns: [{ title, width }], rows: [[cell]] }] → Uint8Array (.xlsx bytes)
+// Sheets supply explicit row styles, merged title spans and optional frozen/printed header rows.
 export function buildXlsx(sheets) {
   const ns = "http://schemas.openxmlformats.org";
   const files = [
     { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>` },
     { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
-    { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${esc(s.name.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>` },
+    { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${esc(s.name.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><definedNames>${sheets.map((s,i) => s.printRows ? `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${esc(s.name.replace(/'/g, "''"))}'!$1:$${s.printRows}</definedName>` : '').join('')}</definedNames></workbook>` },
     { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${ns}/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="${ns}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
     { name: "xl/styles.xml", data: STYLES },
     ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(s) })),

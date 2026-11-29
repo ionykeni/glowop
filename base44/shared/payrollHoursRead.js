@@ -25,6 +25,19 @@ async function readRows(entity, query, limit) {
   } while (cursor);
 }
 
+// Read only the latest applied audit entry for each corrected record, in bounded batches.
+async function linkedRows(entity, ids, extra = {}) {
+  const keys = [...new Set(ids.filter(Boolean))];
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 750) {
+    const batch = keys.slice(i, i + 750);
+    const pages = Array.from({ length: Math.ceil(batch.length / 150) }, (_, n) =>
+      readRows(entity, { ...extra, id: { $in: batch.slice(n * 150, (n + 1) * 150) } }, 200));
+    rows.push(...(await Promise.all(pages)).flat());
+  }
+  return rows;
+}
+
 // Shared loader for the general hours report and the confidential pay-preparation view.
 // Returns the non-monetary report plus raw employment rows; callers decide what may leave the server.
 export async function loadPayrollData(db, body, now) {
@@ -50,6 +63,21 @@ export async function loadPayrollData(db, body, now) {
   const employment = employmentForMonth(employmentRows.map(publicEmployment), range);
   const report = buildPayrollHoursReport({ records, requests, arrangements, profiles, employment, workerId, range, now: now.getTime() });
   if (workerId && !report.workers.length) return { error: 'העובד לא נמצא', status: 404 };
+  const byRecord = new Map(records.map((r) => [r.id, r.last_correction_id]));
+  const rows = report.workers.flatMap((w) => w.days.flatMap((d) => d.rows.filter((r) => r.corrected)));
+  const audits = await linkedRows(db.AttendanceCorrection, rows.map((r) => byRecord.get(r.id)), { state: 'APPLIED' });
+  const auditById = new Map(audits.map((a) => [a.id, a]));
+  const decisions = await linkedRows(db.AttendanceCorrectionRequest, audits.map((a) => a.source_request_id), { status: 'APPROVED' });
+  const decisionById = new Map(decisions.map((d) => [d.id, d]));
+  for (const row of rows) {
+    const audit = auditById.get(byRecord.get(row.id));
+    if (!audit || audit.attendance_record_id !== row.id) continue;
+    if (audit.source_request_id) {
+      const decision = decisionById.get(audit.source_request_id);
+      row.employee_note = audit.note || null;
+      if (decision?.applied_correction_id === audit.id) row.manager_note = decision.decision_note || null;
+    } else row.manager_note = audit.note || null;
+  }
   return { report: { ...report, month, worker_id: workerId || null, generated_at: now.toISOString(), payroll_ready: false }, range, profiles, employmentRows };
 }
 

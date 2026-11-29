@@ -17,7 +17,7 @@ export default function PayPrepRow({ p }) {
       <td className={td}>{p.daily_shifts}</td>
       <td className={td}>{p.night_shifts ?? "—"}</td>
       <td className={td}>{money(p.night_allowance)}</td>
-      <td className={td}>{money(p.base_pay)}</td>
+      <td className={td}>{money(p.base_pay)}{p.global_overtime_pay > 0 && <small className="block text-muted-foreground">רכיב גלובלי: {money(p.global_overtime_pay)}</small>}</td>
       <td className={td}>{money(p.premium_pay)}</td>
       <td className={td}>{money(p.calculated_pay)}{p.total_pay == null && <small className="block text-[11px] text-amber-800">הערכה חלקית</small>}</td>
       <td className={`${td} font-semibold`}>{p.total_pay == null ? <span className="text-xs font-normal text-muted-foreground">לא נקבע</span> : money(p.total_pay)}</td>

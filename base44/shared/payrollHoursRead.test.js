@@ -60,6 +60,21 @@ test('invalid inputs are rejected before any records are read', async () => {
   assert.ok(db.reads.every((read) => read === 'InternalUser'));
 });
 
+test('report notes come only from the matching applied attendance audit and linked approved request', async () => {
+  const db = client('ADMIN');
+  const entities = db.asServiceRole.entities, profile = '1234567890abcdef12345678';
+  entities.AttendanceRecord.filter = async () => ({ items: [{ id: 'rec', worker_profile_id: profile, status: 'CLOSED', is_corrected: true, last_correction_id: 'audit',
+    effective_start_at: '2026-11-08T06:00:00Z', effective_end_at: '2026-11-08T08:00:00Z' }], has_more: false });
+  entities.AttendanceCorrection = { filter: async (query) => {
+    assert.deepEqual(query, { id: { $in: ['audit'] }, state: 'APPLIED' });
+    return { items: [{ id: 'audit', attendance_record_id: 'rec', source_request_id: 'req', note: 'Employee note' }], has_more: false };
+  } };
+  entities.AttendanceCorrectionRequest.filter = async (query) => ({ items: query.status === 'APPROVED' ? [{ id: 'req', applied_correction_id: 'audit', decision_note: 'Manager note' }] : [], has_more: false });
+  const result = await (await servePayrollHours(db, req({ month: '2026-11' }), new Date('2026-12-01T00:00:00Z'))).json();
+  const row = result.workers[0].days[0].rows[0];
+  assert.deepEqual([row.kind, row.employee_note, row.manager_note, row.counted_ms], ['verified', 'Employee note', 'Manager note', 7_200_000]);
+});
+
 test('cursor pages are followed before emitting totals', async () => {
   const db = client('ADMIN');
   const profile = '1234567890abcdef12345678';

@@ -47,8 +47,8 @@ test('daily: counts verified days only; multiple sessions on one day count once'
   const w = worker([rec('a', '2026-11-08', '08:00', '12:00'), rec('b', '2026-11-08', '13:00', '17:00'), rec('c', '2026-11-09', '08:00', '16:00')]);
   const p = pay(w, [emp('e1', { compensation_type: 'DAILY', daily_wage: 550 })]);
   assert.equal(p.daily_shifts, 2);
-  assert.equal(p.base_pay, 1100);
-  assert.ok(p.flags.includes('DAILY_DEFINITION'));
+  assert.equal(p.base_pay, null, 'attendance dates are not automatically payable daily wages');
+  assert.ok(p.unpriced.some((u) => u.code === 'DAILY_DEFINITION'));
 });
 
 test('monthly: full month base; mid-month change is split per arrangement and flagged for proration', () => {
@@ -61,6 +61,16 @@ test('monthly: full month base; mid-month change is split per arrangement and fl
   assert.deepEqual(split.lines.map((l) => l.days), [1, 1]);
   assert.ok(split.flags.includes('MONTHLY_PRORATION'));
   assert.equal(split.complete, false);
+});
+
+test('global overtime is separate from monthly base and never priced without documented review', () => {
+  const w = worker([rec('a', '2026-11-08', '08:00', '16:00')]);
+  const terms = { compensation_type: 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT', monthly_salary: 12000, global_overtime_amount: 1000 };
+  const unreviewed = pay(w, [emp('e1', terms)]);
+  assert.deepEqual([unreviewed.base_pay, unreviewed.global_overtime_pay, unreviewed.calculated_pay, unreviewed.total_pay], [12000, 0, 12000, null]);
+  assert.ok(unreviewed.unpriced.some((u) => u.code === 'GLOBAL_COMPONENT_REVIEW'));
+  const reviewed = pay(w, [emp('e1', { ...terms, global_overtime_review_status: 'DOCUMENTED_AND_REVIEWED' })]);
+  assert.deepEqual([reviewed.base_pay, reviewed.global_overtime_pay, reviewed.calculated_pay, reviewed.total_pay], [12000, 1000, 13000, null]);
 });
 
 test('monthly overtime needs a configured divisor (never a hardcoded 182)', () => {
@@ -123,6 +133,17 @@ test('mixed day, ordinary first: the first-two-overtime-hours allowance is share
   assert.equal(Object.values(l).reduce((a, b) => a + b), w.hours.verified, 'every minute classified exactly once');
 });
 
+test('verified weekly-rest hours over the weekly threshold receive weekly overtime without double-counting', () => {
+  const days = { '2026-11-08': 480, '2026-11-09': 480, '2026-11-10': 480, '2026-11-11': 480, '2026-11-12': 480, '2026-11-14': 480 };
+  const w = worker([...Object.keys(days).slice(0, 5).map((d, i) => rec(`o${i}`, d, '08:00', '16:00')),
+    rec('rest1', '2026-11-14', '09:00', '12:00'), rec('rest2', '2026-11-14', '13:00', '16:00')],
+  { arrangements: [reviewed(days, { special_windows: [restWindow] })] });
+  assert.deepEqual([w.legal.regular, w.legal.weekly_rest, w.legal.weekly_rest_ot175, w.legal.weekly_rest_ot200], [40 * H, 2 * H, 2 * H, 2 * H]);
+  const day = w.days.at(-1);
+  assert.deepEqual(day.rows.map((r) => [r.legal.weekly_rest, r.legal.weekly_rest_ot175, r.legal.weekly_rest_ot200]), [[2 * H, H, 0], [0, H, 2 * H]]);
+  assert.equal(Object.values(day.legal).reduce((n, x) => n + x), day.hours.verified);
+});
+
 test('no premium from an unverified threshold: a missing daily limit leaves the whole week unresolved', () => {
   const d = '2026-11-14';
   const w = worker([rec('s', d, '10:00', '21:00')], { arrangements: [reviewed({}, { special_windows: [restWindow] })] });
@@ -145,9 +166,9 @@ test('unresolved hours are never folded into a base-rate estimate and there is n
 test('daily: an overnight session is one shift, not two', () => {
   const p = pay(worker([rec('n', '2026-11-10', '20:00', '06:00')]), [emp('e1', { compensation_type: 'DAILY', daily_wage: 550, daily_work_definition: 'משמרת' })]);
   assert.equal(p.daily_shifts, 1);
-  assert.equal(p.base_pay, 550);
-  assert.equal(p.total_pay, null, 'overtime treatment for daily workers is unpriced');
-  assert.equal(p.unpriced[0].code, 'DAILY_OVERTIME');
+  assert.equal(p.base_pay, null);
+  assert.equal(p.total_pay, null, 'daily eligibility and overtime are unpriced');
+  assert.ok(p.unpriced.some((u) => u.code === 'DAILY_OVERTIME'));
 });
 
 test('partial-month monthly salary: no base, no total, proration listed as unpriced', () => {
@@ -163,6 +184,14 @@ test('historical effective-dated wages: each day priced at the wage in effect th
   assert.deepEqual(p.lines.map((l) => l.base_pay), [8 * 40, 8 * 45]);
   assert.equal(p.total_pay, 8 * 40 + 8 * 45);
   assert.equal(p.complete, true);
+});
+
+test('a current month does not produce a final payable amount even for priced hours', () => {
+  const w = worker([rec('a', '2026-11-08', '08:00', '16:00')], { arrangements: [reviewed({ '2026-11-08': 480 })] });
+  const p = preparePay(w, [hourly()], payrollRange('2026-11'), 'OPERATIONS', new Date('2026-11-30T16:00:00Z'));
+  assert.equal(p.calculated_pay, 320);
+  assert.equal(p.total_pay, null);
+  assert.ok(p.flags.includes('MONTH_OPEN'));
 });
 
 test('days without an arrangement stay unpriced with their hours; inputs are never mutated', () => {

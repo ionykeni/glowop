@@ -51,7 +51,7 @@ export async function serveEmployment(base44, req, now = new Date()) {
       const data = await loadPayrollData(db, body, now);
       if (data.error) return json({ error: data.error }, data.status);
       const teamOf = new Map(data.profiles.map((p) => [p.id, p.default_team || 'OTHER']));
-      const pay = data.report.workers.map((w) => preparePay(w, data.employmentRows, data.range, teamOf.get(w.id) || 'OTHER'));
+      const pay = data.report.workers.map((w) => preparePay(w, data.employmentRows, data.range, teamOf.get(w.id) || 'OTHER', now));
       return json({ report: data.report, pay, teams: teamSubtotals(pay) });
     } catch (error) {
       if (error instanceof PayrollScopeError) return json({ error: error.message }, 422);

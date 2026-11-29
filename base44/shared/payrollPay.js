@@ -27,26 +27,39 @@ const nightRuleReady = (a) => a.night_rule_review_status === 'DOCUMENTED_AND_REV
 // relevant) and flagged — it is never folded into a base-rate estimate.
 function priceLine(l, a, range, flags) {
   const ms = l.ms, type = a.compensation_type;
-  l.base_pay = null; l.premium_pay = 0; l.unpriced = [];
+  l.base_pay = null; l.premium_pay = 0; l.global_overtime_pay = null; l.premium_components = []; l.unpriced = [];
+  const premium = (key, factor, rate) => {
+    if (!ms[key] || !factor) return;
+    const amount = hrs(ms[key]) * rate * factor;
+    l.premium_pay += amount;
+    l.premium_components.push({ key, ms: ms[key], rate, factor, amount });
+  };
   const miss = (code, time = null) => { flags.add(code); l.unpriced.push({ code, ms: time }); };
   const unknown = ms.holiday + ms.unresolved;
   if (type === 'HOURLY') {
     const r = a.hourly_wage;
-    l.base_pay = sum(ms, Object.keys(RATES)) / HOUR * r;
-    l.premium_pay = Object.entries(RATES).reduce((n, [k, m]) => n + hrs(ms[k]) * r * (m - 1), 0);
+    l.base_rate = r;
+    l.base_hours_ms = sum(ms, Object.keys(RATES));
+    l.base_pay = l.base_hours_ms / HOUR * r;
+    for (const [key, factor] of Object.entries(RATES)) premium(key, factor - 1, r);
     if (unknown) miss('PREMIUM_UNKNOWN', unknown);
   } else if (type === 'DAILY') {
-    l.base_pay = l.days * a.daily_wage;
+    l.base_rate = a.daily_wage;
+    // A description is evidence for a reviewer, not an executable eligibility rule.
+    if (l.days || sum(ms, Object.keys(ms))) miss('DAILY_DEFINITION');
+    else l.base_pay = 0;
     const extra = sum(ms, [...OVERTIME, ...REST]) + unknown;
     if (extra) miss('DAILY_OVERTIME', extra);
-    if (!a.daily_work_definition) flags.add('DAILY_DEFINITION');
   } else {
     const full = a.effective_from <= range.first && (!a.effective_through || a.effective_through >= addDays(range.next, -1));
-    if (full) l.base_pay = a.monthly_salary + (type === 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT' ? a.global_overtime_amount : 0);
+    if (full) { l.base_pay = a.monthly_salary; flags.add('MONTHLY_COMPLETENESS'); }
     else miss('MONTHLY_PRORATION');
-    if (type === 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT') { if (sum(ms, [...OVERTIME, ...REST])) miss('GLOBAL_OVERTIME', sum(ms, [...OVERTIME, ...REST])); }
-    else if (sum(ms, OVERTIME)) {
-      if (a.monthly_hours_divisor) l.premium_pay = OVERTIME.reduce((n, k) => n + hrs(ms[k]) * (a.monthly_salary / a.monthly_hours_divisor) * RATES[k], 0);
+    if (type === 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT') {
+      if (full && a.global_overtime_review_status === 'DOCUMENTED_AND_REVIEWED') l.global_overtime_pay = a.global_overtime_amount;
+      else if (full) miss('GLOBAL_COMPONENT_REVIEW');
+      if (sum(ms, [...OVERTIME, ...REST])) miss('GLOBAL_OVERTIME', sum(ms, [...OVERTIME, ...REST]));
+    } else if (sum(ms, OVERTIME)) {
+      if (a.monthly_hours_divisor) for (const k of OVERTIME) premium(k, RATES[k], a.monthly_salary / a.monthly_hours_divisor);
       else miss('MONTHLY_DIVISOR', sum(ms, OVERTIME));
     }
     if (type === 'MONTHLY' && sum(ms, REST)) miss('MONTHLY_REST', sum(ms, REST));
@@ -54,9 +67,10 @@ function priceLine(l, a, range, flags) {
   }
 }
 
-export function preparePay(worker, arrangements, range, team) {
+export function preparePay(worker, arrangements, range, team, now) {
   const list = arrangements.filter((a) => a.status !== 'VOIDED' && a.worker_profile_id === worker.id);
   const flags = new Set(), lines = new Map();
+  if (now && localDateOf(now.getTime()) < range.next) flags.add('MONTH_OPEN');
   const lineFor = (a) => {
     if (!lines.has(a.id)) lines.set(a.id, { arrangement_id: a.id, compensation_type: a.compensation_type, effective_from: a.effective_from,
       effective_through: a.effective_through || null, ms: emptyLegal(), days: 0, night_shifts: null, night_allowance: null, a });
@@ -75,7 +89,7 @@ export function preparePay(worker, arrangements, range, team) {
   // several sessions on one date are one day). Counted under the arrangement in effect on that start date.
   const shiftDates = new Set();
   for (const day of worker.days) for (const r of day.rows) {
-    if (r.kind !== 'verified' || !r.start_at) continue;
+    if (r.kind !== 'verified' || !r.start_at || !(r.counted_ms > 0)) continue;
     const date = localDateOf(Date.parse(r.start_at));
     if (date >= range.first && date < range.next) shiftDates.add(date);
   }
@@ -88,7 +102,9 @@ export function preparePay(worker, arrangements, range, team) {
     for (const r of sessions.values()) {
       const start = Date.parse(r.start_at), date = localDateOf(start);
       if (!covers(a, date) || date < range.first || date >= range.next) continue;
+      if (r.overlap) { flags.add('NIGHT_OVERLAP'); continue; }
       const l = lineFor(a);
+      l.night_rate = a.night_shift_allowance;
       l.night_shifts = (l.night_shifts || 0) + (nightMinutes(start, Date.parse(r.end_at), a) >= a.night_rule_min_minutes ? 1 : 0);
     }
   }
@@ -110,10 +126,10 @@ export function preparePay(worker, arrangements, range, team) {
   const complete = computed && flags.size === 0;
   // calculated_pay = sum of the components that WERE priced (an estimate while anything is open).
   // total_pay is only ever set when nothing is unpriced, unresolved or flagged — otherwise null, never a partial sum.
-  const calculated = total('base_pay') + total('premium_pay') + total('night_allowance');
+  const calculated = total('base_pay') + total('premium_pay') + total('night_allowance') + total('global_overtime_pay');
   return { worker_profile_id: worker.id, full_name: worker.full_name, team, lines: out, hours: worker.hours, legal: worker.legal,
     daily_shifts: total('days'), night_shifts: out.some((l) => l.night_shifts != null) ? total('night_shifts') : null, night_allowance: total('night_allowance'),
-    base_pay: total('base_pay'), premium_pay: total('premium_pay'), calculated_pay: calculated, total_pay: complete ? calculated : null,
+    base_pay: out.some((l) => l.base_pay != null) ? total('base_pay') : null, global_overtime_pay: total('global_overtime_pay'), premium_pay: total('premium_pay'), calculated_pay: calculated, total_pay: complete ? calculated : null,
     unpriced: [...out.flatMap((l) => l.unpriced), ...(uncovered ? [{ code: 'NO_ARRANGEMENT', ms: uncovered }] : [])], complete, flags: [...flags] };
 }
 
@@ -122,7 +138,7 @@ export function teamSubtotals(rows) {
   for (const r of rows) {
     const t = teams.get(r.team) || { team: r.team, workers: 0, verified: 0, base_pay: 0, premium_pay: 0, night_allowance: 0, calculated_pay: 0, complete: true };
     t.workers += 1; t.verified += r.hours.verified;
-    for (const k of ['base_pay', 'premium_pay', 'night_allowance', 'calculated_pay']) t[k] += r[k];
+    for (const k of ['base_pay', 'premium_pay', 'night_allowance', 'calculated_pay']) t[k] += r[k] ?? 0;
     t.complete &&= r.complete;
     teams.set(r.team, t);
   }

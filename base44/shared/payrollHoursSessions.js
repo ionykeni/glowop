@@ -40,7 +40,7 @@ function countOnce(slices, day) {
       const ms = event.at - prev;
       winner.row.counted_ms += ms;
       day.hours[winner.row.kind] += ms;
-      if (winner.row.kind === 'verified') day.verified.push({ start: prev, end: event.at });
+      if (winner.row.kind === 'verified') day.verified.push({ start: prev, end: event.at, recordId: winner.row.id });
     }
     if (event.on) active.add(event.p); else active.delete(event.p);
     prev = event.at;
@@ -94,6 +94,7 @@ export function buildPayrollDays(records, requests, range, now) {
     for (const date of dates) getDay(date).review = true;
     const displayDate = [...dates].filter((date) => inMonth(date, range)).sort()[0];
     if (displayDate) pending.push({ id: r.id, date: displayDate, type: r.request_type, status: r.status,
+      record_id: r.attendance_record_id || r.applied_record_id || null, employee_note: r.note || null,
       start_at: stamp(instant(r.requested_start_at)), end_at: stamp(instant(r.requested_end_at)) });
   }
   const weeks = new Map();
