@@ -77,7 +77,10 @@ export async function loadPayrollData(db, body, now) {
       const decision = decisionById.get(audit.source_request_id);
       row.employee_note = audit.note || null;
       if (decision?.applied_correction_id === audit.id) row.manager_note = decision.decision_note || null;
-    } else row.manager_note = audit.note || null;
+    } else {
+      const systemNote = audit.original_status === 'AUTO_CLOSED' && audit.note === 'אושרו 13 שעות עבודה';
+      row.manager_note = systemNote ? null : audit.note || null;
+    }
   }
   attachPayrollExportIndicators(report.workers, employmentRows, range);
   return { report: { ...report, month, worker_id: workerId || null, generated_at: now.toISOString(), payroll_ready: false }, range, profiles, employmentRows };

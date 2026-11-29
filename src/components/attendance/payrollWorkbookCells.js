@@ -19,7 +19,7 @@ export const tx = (text, s) => text == null || text === '' ? null : { text, s };
 export const row = (...cells) => ({ cells });
 
 export function uniqueSheetName(name, used) {
-  const clean = String(name || '').replace(/[\\/:?*\[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, '').trim() || 'עובד';
+  const clean = String(name || '').replace(/[\\/:?*\[\]\u0000-\u001f]/g, ' ').trim().replace(/^'+|'+$/g, '').trim() || 'Employee';
   const trim = (text, max) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '').replace(/[\s']+$/, '');
   let sheet = trim(clean, 31), i = 1;
   while (used.has(sheet.toLowerCase()) || sheet.toLowerCase() === 'history') {

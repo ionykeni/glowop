@@ -6,7 +6,7 @@ import { connecteamColumns } from './payrollWorkbookColumns.js';
 const allName = 'All Employees', reviewName = 'Payroll Review';
 const col = (key, title, width) => ({ key, title, width });
 const total = (v, style = S.totalText) => v == null ? { text: '', s: style } : typeof v === 'number' ? { v, s: style } : tx(v, style);
-export function draftWorker(w, sessions) {
+function draftWorker(w, sessions) {
   return !!(w.pending_count || w.hours.active || w.hours.pending || w.hours.unverified || w.legal.unresolved || w.legal.holiday ||
     w.review_weeks.some(({ reasons }) => reasons.some((r) => r !== 'SPECIAL')) ||
     sessions.some((s) => s.nightUnknown || s.yomitUnknown));
@@ -20,7 +20,7 @@ export function payrollSheets(report, confidential) {
   const optional = (key) => workers.some((w) => w.sessions.some((s) => s.legal[key] > 0));
   const common = connecteamColumns(optional);
   const extra = confidential ? ['Payroll Status', 'Base Pay (ILS)', 'Premiums (ILS)', 'Night Allowance (ILS)', 'Global Overtime (ILS)', 'Calculated Pay (ILS)', 'Total Pay (ILS)', 'Payroll Exceptions']
-    .map((title, i) => col(`pay${i}`, title, i === 7 ? 32 : title.length + 2)) : draft ? [col('pay0', 'Payroll Status', 17)] : [];
+    .map((title, i) => col(`pay${i}`, title, i === 7 ? 32 : title.length + 2)) : (draft || report.payroll_ready === false) ? [col('pay0', 'Payroll Status', 17)] : [];
   const makeSheet = (name, people, overview) => {
     const cols = [...(overview ? [col('employee', 'Employee Name', 26)] : []), ...common, ...extra];
     const cells = (values, subtotal) => row(...cols.map(({ key, type }) => {
@@ -37,7 +37,7 @@ export function payrollSheets(report, confidential) {
       row(...cols.map((c) => tx(c.title, c.style || S.header))),
       ...data.map(({ s, w }) => cells({ ...attendanceValues([s], s), employee: w.full_name })),
       ...people.map((w) => cells({ ...attendanceValues(w.sessions), employee: w.full_name, date: 'Monthly Total',
-        ...w.pay?.cells, pay0: w.draft ? 'DRAFT' : w.pay?.status }, true)),
+        ...w.pay?.cells, pay0: w.draft || (!confidential && report.payroll_ready === false) ? 'DRAFT' : w.pay?.status }, true)),
     ] };
   };
   const used = new Set(report.worker_id ? [] : [allName.toLowerCase(), ...(confidential ? [reviewName.toLowerCase()] : [])]);
