@@ -7,6 +7,11 @@ export const HOUR = 3600000;
 export const GRACE = 2 * HOUR;
 const FIFTEEN = 15 * 60000;
 export const MANAGEMENT = ['shahaf@glow-glamping.com', 'hospitality@glow-glamping.com'];
+export const AUTO_CLOSED_EVENT = 'AUTO_CLOSED_13H';
+// Closures older than this when first scanned are not announced (historical records appear in the review queue instead).
+export const AUTO_CLOSE_NOTICE_WINDOW = 12 * HOUR;
+export const AUTO_CLOSED_WORKER_TEXT = 'משמרתך נסגרה אוטומטית לאחר 13 שעות. יש לפנות למנהל לאישור השעות.';
+export const autoClosedManagerText = (name) => `המשמרת של ${name} נסגרה אוטומטית לאחר 13 שעות. יש לאשר את השעות או לתקן את שעת היציאה.`;
 const iso = (ms) => new Date(ms).toISOString();
 const due = (ms, now) => ms <= now && ms >= now - GRACE;
 const group = (map, key, item) => map.set(key, [...(map.get(key) || []), item]);
@@ -109,6 +114,23 @@ export function buildAttendanceAlerts({ now, attendance, shifts, schedules, prof
     for (const manager of managers) emit('NINE_HOURS', [workerId, date], manager, crossing, {
       title: 'חריגה מ-9 שעות עבודה', subject_name: name, body: `⚠️ חריגה מ-9 שעות עבודה: ${name} הגיע/ה ל-9 שעות עבודה ${date === today ? 'היום' : 'אתמול'}. סטטוס נוכחות: ${status}.`,
       link: '/attendance', folder: 'inbox', local_date: date, worker_id: workerId,
+    });
+  }
+  // 13-hour automatic closure: one notice to the employee and one to each management account, per record.
+  for (const r of attendance) {
+    if (r.status !== 'AUTO_CLOSED' || r.needs_review === false || !r.id) continue;
+    const closedAt = Date.parse(r.auto_closed_at || r.auto_close_due_at);
+    if (!(closedAt <= now && closedAt >= now - AUTO_CLOSE_NOTICE_WINDOW)) continue;
+    const profile = workers.get(r.worker_profile_id);
+    const name = profile?.full_name || r.worker_name_snapshot || 'עובד/ת';
+    const base = { title: 'משמרת נסגרה אוטומטית', worker_id: r.worker_profile_id, attendance_record_id: r.id,
+      local_date: r.local_date || localDateOf(Date.parse(r.effective_start_at)) };
+    const worker = ids.worker(profile);
+    if (worker) emit(AUTO_CLOSED_EVENT, ['WORKER', r.id], worker, closedAt, {
+      ...base, body: AUTO_CLOSED_WORKER_TEXT, link: `/attendance?tab=history&record=${r.id}`, folder: 'general',
+    });
+    for (const manager of managers) emit(AUTO_CLOSED_EVENT, ['MANAGER', r.id], manager, closedAt, {
+      ...base, subject_name: name, body: autoClosedManagerText(name), link: `/attendance?tab=review&record=${r.id}`, folder: 'inbox',
     });
   }
   for (const s of shifts) {

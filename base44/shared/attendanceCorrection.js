@@ -2,7 +2,7 @@
 // change with a compare-and-set on the values the audit row saw, then marks the audit APPLIED (or CONFLICT).
 // Retrying with the same key resumes a PENDING correction, so no change is ever applied without its audit row.
 // Direct corrections are ADMIN / SUPER_ADMIN only; employees go through attendanceRequests.js (manager approval).
-import { localDateOf } from './workScheduleReport.js';
+import { localDateOf, localToUtcMs, addDays, isTime } from './workScheduleReport.js';
 import { parseTimesInput, checkInterval, findOverlap, overlapError, changeType, presentRecord, autoCloseDue, minutesBetween } from './attendancePolicy.js';
 
 const bad = (status, error) => ({ status, error });
@@ -64,7 +64,17 @@ async function auditAndCommit(db, caller, rec, change, key, now) {
     ...change, ...actor(caller, rec.worker_profile_id, now),
   });
   const conflict = await commit(db, rec, corr);
-  return conflict || { record: presentRecord(await db.AttendanceRecord.get(rec.id), now.getTime()), correction_id: corr.id };
+  if (conflict) return conflict;
+  if (rec.status === 'AUTO_CLOSED') await resolveAutoCloseNotifications(db, rec.id, now);
+  return { record: presentRecord(await db.AttendanceRecord.get(rec.id), now.getTime()), correction_id: corr.id };
+}
+
+// A manager decision on an auto-closed record settles its 13-hour notifications. Rows are kept for history.
+export async function resolveAutoCloseNotifications(db, recordId, now) {
+  const at = now.toISOString();
+  const query = { attendance_record_id: recordId, event_type: 'AUTO_CLOSED_13H' };
+  await db.AttendanceNotification.updateMany({ ...query, status: 'unread' }, { $set: { status: 'read', read_at: at } });
+  await db.AttendanceNotification.updateMany(query, { $set: { resolved_at: at } });
 }
 
 export const findCorrection = async (db, key) => (await db.AttendanceCorrection.filter({ request_id: key }, 'created_date', 1))[0];
@@ -76,6 +86,7 @@ export async function finishCorrection(db, corr, now) {
   if (corr.state === 'PENDING') {
     if (rec.last_correction_id === corr.id) await db.AttendanceCorrection.update(corr.id, { state: 'APPLIED' });
     else { const conflict = await commit(db, rec, corr); if (conflict) return conflict; }
+    if (corr.original_status === 'AUTO_CLOSED') await resolveAutoCloseNotifications(db, rec.id, now);
     rec = await db.AttendanceRecord.get(rec.id);
   }
   return { record: presentRecord(rec, now.getTime()), correction_id: corr.id, replay: true };
@@ -147,6 +158,35 @@ export async function saveCorrection(db, caller, { recordId, worker, input, requ
   if (v.error) return v;
   const clash = await overlapCheck(db, rec.worker_profile_id, v.data.start_at, intervalEnd(v.data), rec.id);
   return clash || applyEdit(db, caller, rec, v.data, requestId, now);
+}
+
+// Manager review of a 13-hour auto-closed record. CONFIRM_13H keeps the exact interval; SET_END sets the verified exit,
+// which may be earlier or (when justified) later than the automatic cutoff. Either way the record is verified at once
+// (CLOSED, needs_review false) through the audited correction path. "Leave pending" is simply not calling this.
+export async function resolveAutoClose(db, caller, { recordId, mode, endTime, reason, requestId, now = new Date() }) {
+  const denied = managerOnly(caller);
+  if (denied) return denied;
+  const prior = await replayPrior(db, caller, requestId, now);
+  if (prior) return prior;
+  if (!['CONFIRM_13H', 'SET_END'].includes(mode)) return bad(400, 'פעולת בדיקה לא מוכרת');
+  const rec = await db.AttendanceRecord.get(recordId);
+  if (rec.status !== 'AUTO_CLOSED' || rec.needs_review === false) return bad(409, 'המשמרת כבר טופלה — רעננו את הרשימה');
+  const note = String(reason ?? '').trim();
+  if (note.length > 300) return bad(400, 'הסיבה ארוכה מדי (עד 300 תווים)');
+  let endAt = rec.effective_end_at;
+  if (mode === 'SET_END') {
+    if (note.length < 2) return bad(400, 'יש לציין סיבה לתיקון שעת היציאה');
+    if (!isTime(String(endTime || ''))) return bad(400, 'יש להזין שעת יציאה תקינה');
+    const startMs = Date.parse(rec.effective_start_at), day = localDateOf(startMs);
+    let end = localToUtcMs(day, endTime);
+    if (end <= startMs) end = localToUtcMs(addDays(day, 1), endTime);
+    endAt = new Date(end).toISOString();
+    const invalid = checkInterval(rec.effective_start_at, endAt, now.getTime());
+    if (invalid) return invalid;
+    const clash = await overlapCheck(db, rec.worker_profile_id, rec.effective_start_at, endAt, rec.id);
+    if (clash) return clash;
+  }
+  return applyEdit(db, caller, rec, { start_at: rec.effective_start_at, end_at: endAt, note: note || 'אושרו 13 שעות עבודה' }, requestId, now);
 }
 
 // Manager direct cancel of a mistaken record. Nothing is deleted: the record becomes VOIDED and the audit keeps its values.

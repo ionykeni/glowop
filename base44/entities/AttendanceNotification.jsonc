@@ -11,7 +11,8 @@
         "NINE_HOURS",
         "MISSED_CLOCK_IN",
         "ACTIVE_AFTER_SHIFT_END",
-        "NIGHT_ON_CALL_21"
+        "NIGHT_ON_CALL_21",
+        "AUTO_CLOSED_13H"
       ]
     },
     "recipient_user_id": {
@@ -41,6 +42,14 @@
     },
     "shift_id": {
       "type": "string"
+    },
+    "attendance_record_id": {
+      "type": "string",
+      "description": "AUTO_CLOSED_13H: the AttendanceRecord that was closed automatically"
+    },
+    "resolved_at": {
+      "type": "string",
+      "description": "AUTO_CLOSED_13H: when a manager confirmed or corrected the record (notification kept for history)"
     },
     "local_date": {
       "type": "string",

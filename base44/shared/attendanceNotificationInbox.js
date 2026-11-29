@@ -7,7 +7,7 @@ const folderQuery = (folder) => folder === 'archived' ? { status: 'archived' } :
 export async function attendanceNotificationInbox(entity, userId, input, now = new Date().toISOString(), personalWorkerId) {
   if (!userId) return bad(401, 'Unauthorized');
   const owner = { recipient_user_id: userId, ...(personalWorkerId ? {
-    worker_id: personalWorkerId, event_type: { $in: ['MISSED_CLOCK_IN', 'ACTIVE_AFTER_SHIFT_END', 'NIGHT_ON_CALL_21'] },
+    worker_id: personalWorkerId, event_type: { $in: ['MISSED_CLOCK_IN', 'ACTIVE_AFTER_SHIFT_END', 'NIGHT_ON_CALL_21', 'AUTO_CLOSED_13H'] },
   } : {}) };
   const { action, folder, cursor, id } = input || {};
   if (action === 'summary') {

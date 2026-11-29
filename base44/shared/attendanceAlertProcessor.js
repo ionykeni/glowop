@@ -42,7 +42,7 @@ export async function scanAttendanceAlerts(db, now) {
       workerIds.length ? all(db.WorkerProfile, { id: { $in: workerIds } }) : [],
       scheduleIds.length ? all(db.WorkSchedule, { id: { $in: scheduleIds }, status: 'PUBLISHED' }) : [],
       workerIds.length ? appUsers(db.User) : [],
-      shifts.length ? all(db.InternalUser, { active: true }) : [],
+      workerIds.length ? all(db.InternalUser, { active: true }) : [],
     ]);
     const events = workerIds.length ? buildAttendanceAlerts({ now, attendance, shifts, schedules, profiles, users, internals,
       warn: (email) => console.warn('[attendance notifications] management account missing or ambiguous:', email),

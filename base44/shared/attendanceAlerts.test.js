@@ -101,6 +101,45 @@ const fakeDb = () => Object.fromEntries(Object.entries({ AttendanceNotification:
   AttendanceRecord: [], WorkShift: [shift], WorkSchedule: [schedule], WorkerProfile: [profile], User: users, InternalUser: internals,
 }).map(([name, rows]) => [name, adapter([...rows], name, !name.startsWith('AttendanceNotification'))]));
 
+const autoRec = (extra = {}) => ({ id: 'rec13', worker_profile_id: 'worker', worker_name_snapshot: 'עובד בדיקה', status: 'AUTO_CLOSED', needs_review: true,
+  effective_start_at: iso(t('08:00')), effective_end_at: iso(t('21:00')), auto_close_due_at: iso(t('21:00')), auto_closed_at: iso(t('21:05')), local_date: date, ...extra });
+const vered = { id: '6a12c69c2cea4fd6f4d2c155', email: 'vered@keren-hador.com' };
+const autoEvents = (time, rec = autoRec()) => buildAttendanceAlerts({ now: t(time), attendance: [rec], shifts: [], schedules: [], profiles: [profile], users: [...users, vered], internals })
+  .filter((e) => e.event_type === 'AUTO_CLOSED_13H');
+
+test('13-hour auto-close: employee + Ionathan + Shahaf, exact texts, linked to the exact record', () => {
+  const list = autoEvents('21:10');
+  assert.deepEqual(list.map((e) => e.recipient_user_id).sort(), ['mgr1', 'mgr2', 'staff']);
+  const worker = list.find((e) => e.recipient_user_id === 'staff');
+  assert.equal(worker.body, 'משמרתך נסגרה אוטומטית לאחר 13 שעות. יש לפנות למנהל לאישור השעות.');
+  assert.equal(worker.link, '/attendance?tab=history&record=rec13');
+  for (const m of list.filter((e) => e.recipient_user_id !== 'staff')) {
+    assert.equal(m.body, 'המשמרת של עובד בדיקה נסגרה אוטומטית לאחר 13 שעות. יש לאשר את השעות או לתקן את שעת היציאה.');
+    assert.equal(m.link, '/attendance?tab=review&record=rec13');
+    assert.equal(m.folder, 'inbox');
+  }
+  assert.ok(list.every((e) => e.attendance_record_id === 'rec13'));
+  assert.ok(!list.some((e) => e.recipient_user_id === vered.id));
+});
+
+test('13-hour auto-close: historical, resolved, active and voided records produce no new notice', () => {
+  assert.equal(autoEvents('21:10', autoRec({ auto_closed_at: iso(t('21:05', '2026-11-20')) })).length, 0);
+  assert.equal(autoEvents('21:10', autoRec({ needs_review: false })).length, 0);
+  for (const status of ['CLOSED', 'ACTIVE', 'VOIDED']) assert.equal(autoEvents('21:10', autoRec({ status })).length, 0);
+});
+
+test('13-hour auto-close: repeated scans store exactly one notice per recipient; the employee sees only their own', async () => {
+  const db = fakeDb();
+  db.AttendanceRecord.rows.push(autoRec());
+  for (const time of ['21:10', '21:15', '21:20', '23:55']) await processAttendanceAlerts(db, () => t(time));
+  const rows = db.AttendanceNotification.rows.filter((r) => r.event_type === 'AUTO_CLOSED_13H');
+  assert.deepEqual(rows.map((r) => r.recipient_user_id).sort(), ['mgr1', 'mgr2', 'staff']);
+  const own = await attendanceNotificationInbox(db.AttendanceNotification, 'staff', { action: 'list', folder: 'general' }, undefined, 'worker');
+  assert.ok(own.items.some((x) => x.event_type === 'AUTO_CLOSED_13H'));
+  const other = await attendanceNotificationInbox(db.AttendanceNotification, 'staff', { action: 'list', folder: 'general' }, undefined, 'someone-else');
+  assert.equal(other.items.length, 0);
+});
+
 test('simultaneous and later scans do not duplicate, and interrupted delivery bookkeeping is recovered', async () => {
   const db = fakeDb(), now = () => t('08:47');
   await Promise.all([processAttendanceAlerts(db, now), processAttendanceAlerts(db, now)]);

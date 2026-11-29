@@ -31,7 +31,7 @@ export const W1 = { id: "worker1", full_name: "עובד בדיקה א", is_activ
 export const W2 = { id: "worker2", full_name: "עובד בדיקה ב", is_active: true };
 export const makeDb = (extra = {}) => ({
   AttendanceRecord: entity([], { name: "rec" }), AttendanceCorrection: entity([], { name: "cor" }), AttendanceLock: entity([], { name: "lock" }),
-  AttendanceCorrectionRequest: entity([], { name: "req" }),
+  AttendanceCorrectionRequest: entity([], { name: "req" }), AttendanceNotification: entity(extra.notifications || [], { name: "ntf" }),
   WorkerProfile: entity([W1, W2], { readOnly: true, name: "WorkerProfile" }),
   WorkShift: entity(extra.shifts || [], { readOnly: true, name: "WorkShift" }),
   WorkSchedule: entity(extra.schedules || [], { readOnly: true, name: "WorkSchedule" }),

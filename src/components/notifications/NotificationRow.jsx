@@ -1,7 +1,7 @@
 import { Archive, ArchiveRestore } from 'lucide-react';
 
 export default function NotificationRow({ row, time, visit, action, tabId }) {
-  const archived = row.status === 'archived', management = row.event_type === 'NINE_HOURS';
+  const archived = row.status === 'archived', management = ['NINE_HOURS', 'AUTO_CLOSED_13H'].includes(row.event_type);
   const Icon = archived ? ArchiveRestore : Archive;
   const cmd = archived ? 'restore' : 'archive';
   const leaving = action.isPending && (action.variables?.id === row.id && action.variables?.action === cmd || action.variables?.action === 'clear_read' && row.status === 'read');

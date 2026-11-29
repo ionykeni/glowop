@@ -47,7 +47,22 @@ export function useRequestAction() {
   });
 }
 
+// 13-hour review decision (CONFIRM_13H / SET_END). Refreshes attendance, payroll-hours and pay-preparation views.
+export function useResolveAutoClose() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: (payload) => invokeWorkforce("correctAttendance", { action: "resolve_auto_close", ...payload, request_id: crypto.randomUUID() }),
+    onSuccess: () => toast({ title: "השעות אושרו ונספרות כשעות מאומתות" }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["attendance"] }); qc.invalidateQueries({ queryKey: ["employment"] }); },
+  });
+}
+
 const read = (action, extra) => invokeWorkforce("getAttendance", { action, ...extra });
+
+export function useReviewQueue() {
+  return useQuery({ queryKey: ["attendance", "review-queue"], queryFn: () => read("review_queue"), refetchInterval: 60_000 });
+}
 
 export function useMyMonth(month) {
   return useQuery({ queryKey: ["attendance", "month", month], queryFn: () => read("my_month", { month }), placeholderData: keepPreviousData });

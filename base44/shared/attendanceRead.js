@@ -42,8 +42,23 @@ async function plannedShifts(db, date, workerId) {
 
 const callerView = (caller) => ({ name: caller.actorName, is_manager: caller.access.isManager, can_clock: caller.access.canClock });
 
+// Auto-closed records still awaiting a manager decision (any age, including historical ones).
+const REVIEW_LIMIT = 500;
+const REVIEW_REASON = 'נסגרה אוטומטית לאחר 13 שעות — שעת היציאה בפועל לא נרשמה. השעות אינן מאומתות עד להחלטת מנהל.';
+const unresolvedAutoClosed = (db) => db.AttendanceRecord.filter({ status: 'AUTO_CLOSED', needs_review: true }, '-effective_start_at', REVIEW_LIMIT);
+
+export async function reviewQueue(db, caller, now = new Date()) {
+  if (!caller.access.isManager) return bad(403, 'זמין למנהלים בלבד');
+  const rows = await unresolvedAutoClosed(db);
+  return {
+    items: rows.map((r) => ({ ...presentRecord(r, now.getTime()), auto_closed_at: r.auto_closed_at || null, review_reason: REVIEW_REASON })),
+    limited: rows.length >= REVIEW_LIMIT,
+  };
+}
+
 export async function myStatus(db, caller, now = new Date()) {
-  const base = { server_now: now.toISOString(), caller: callerView(caller), pending_requests: caller.access.isManager ? await pendingCount(db) : 0 };
+  const [pending, review] = caller.access.isManager ? await Promise.all([pendingCount(db), unresolvedAutoClosed(db)]) : [0, []];
+  const base = { server_now: now.toISOString(), caller: callerView(caller), pending_requests: pending, review_count: review.length };
   if (!caller.access.canClock) return base;
   const workerId = caller.profile.id;
   let active = await db.AttendanceRecord.filter({ worker_profile_id: workerId, status: 'ACTIVE' }, 'effective_start_at', 5);
