@@ -14,6 +14,9 @@ function client(role, { active = true, signedIn = true } = {}) {
     AttendanceRecord: { filter: async () => ({ items: [], has_more: false }) },
     AttendanceCorrectionRequest: { filter: async () => ({ items: [], has_more: false }) },
     PayrollHoursArrangement: { filter: async () => ({ items: [], has_more: false }) },
+    EmploymentArrangement: { filter: async () => ({ items: [{ id: 'e1', worker_profile_id: '1234567890abcdef12345678', status: 'ACTIVE',
+      effective_from: '2026-01-01', compensation_type: 'MONTHLY', monthly_salary: 98765, holiday_calendar: 'ISRAEL_JEWISH',
+      legal_framework: 'IL_HOURS_OF_WORK_AND_REST_LAW', overtime_review_status: 'STATUTORY_RULES_APPLY' }], has_more: false }) },
   }, { get(target, key) { reads.push(key); return target[key]; } });
   return { reads, auth: { me: async () => signedIn ? { email, role: 'admin' } : null }, asServiceRole: { entities } };
 }
@@ -42,6 +45,8 @@ test('verified ADMIN and SUPER_ADMIN can read; reports are non-cacheable and dir
     assert.equal(body.payroll_ready, false);
     assert.equal(body.workers.length, 1);
     assert.equal(body.workers[0].hours.verified, 0);
+    assert.deepEqual(body.workers[0].employment, { compensation_types: ['MONTHLY'], status: 'COMPLETE' });
+    assert.ok(!JSON.stringify(body).includes('98765'), 'wage amounts never leave the payroll-hours report');
     const directory = await (await servePayrollHours(db, req({ action: 'directory' }))).json();
     assert.deepEqual(directory.workers, [{ id: '1234567890abcdef12345678', full_name: 'עובד בדיקה' }]);
   }

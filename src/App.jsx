@@ -45,6 +45,7 @@ import ActivityDayExecutions from "./pages/ActivityDayExecutions.jsx";
 import ActivityDayExecutionDetail from "./pages/ActivityDayExecutionDetail.jsx";
 import PreventiveMaintenance from "./pages/PreventiveMaintenance.jsx";
 import Attendance from "./pages/Attendance.jsx";
+import EmployeeManagement from "./pages/EmployeeManagement.jsx";
 
 const AuthenticatedApp = () => {
   const { isLoadingPublicSettings } = useAuth(); // Auth loading handled by RouteGuard
@@ -75,6 +76,7 @@ const AuthenticatedApp = () => {
         <Route path="/approved-groups" element={<RouteGuard><ApprovedGroups /></RouteGuard>} />
         <Route path="/admin" element={<RouteGuard><Admin /></RouteGuard>} />
         <Route path="/admin/users" element={<RouteGuard><UserManagement /></RouteGuard>} />
+        <Route path="/admin/employees" element={<RouteGuard><EmployeeManagement /></RouteGuard>} />
         <Route path="/dashboard" element={<RouteGuard><Dashboard /></RouteGuard>} />
         <Route path="/calendar" element={<RouteGuard><Calendar /></RouteGuard>} />
         <Route path="/housekeeping" element={<RouteGuard><Housekeeping /></RouteGuard>} />

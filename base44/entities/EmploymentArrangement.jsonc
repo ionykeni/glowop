@@ -1,0 +1,206 @@
+{
+  "name": "EmploymentArrangement",
+  "type": "object",
+  "description": "Confidential, effective-dated employment conditions and base compensation per WorkerProfile. Never readable or writable from the client SDK; accessed only through the manageEmployment backend function by the account-specific allowlist. Rows are never edited in place except closing a period end or voiding a not-yet-effective row.",
+  "properties": {
+    "worker_profile_id": {
+      "type": "string",
+      "description": "FK to WorkerProfile"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "VOIDED"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
+      "default": "ACTIVE"
+    },
+    "effective_from": {
+      "type": "string",
+      "format": "date"
+    },
+    "effective_through": {
+      "type": "string",
+      "format": "date",
+      "description": "Empty = open-ended"
+    },
+    "compensation_type": {
+      "type": "string",
+      "enum": [
+        "HOURLY",
+        "DAILY",
+        "MONTHLY",
+        "MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "green",
+        "yellow"
+      ],
+      "description": "Wage payment structure only. Never determines overtime eligibility."
+    },
+    "hourly_wage": {
+      "type": "number",
+      "description": "NIS, HOURLY only"
+    },
+    "daily_wage": {
+      "type": "number",
+      "description": "NIS, DAILY only"
+    },
+    "daily_work_definition": {
+      "type": "string",
+      "description": "DAILY only: documented definition of a work day"
+    },
+    "monthly_salary": {
+      "type": "number",
+      "description": "NIS, MONTHLY types only"
+    },
+    "global_overtime_amount": {
+      "type": "number",
+      "description": "NIS, documented global-overtime component; MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT only"
+    },
+    "global_overtime_review_status": {
+      "type": "string",
+      "enum": [
+        "REQUIRES_REVIEW",
+        "DOCUMENTED_AND_REVIEWED"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ]
+    },
+    "workweek_days": {
+      "type": "number",
+      "enum": [
+        5,
+        6
+      ]
+    },
+    "weekly_rest_day": {
+      "type": "string",
+      "enum": [
+        "SATURDAY",
+        "FRIDAY",
+        "SUNDAY"
+      ]
+    },
+    "holiday_calendar": {
+      "type": "string",
+      "enum": [
+        "ISRAEL_JEWISH",
+        "ISRAEL_MUSLIM",
+        "ISRAEL_CHRISTIAN",
+        "ISRAEL_DRUZE",
+        "REQUIRES_REVIEW"
+      ]
+    },
+    "legal_framework": {
+      "type": "string",
+      "enum": [
+        "IL_HOURS_OF_WORK_AND_REST_LAW",
+        "IL_SECTOR_AGREEMENT_OR_EXTENSION_ORDER",
+        "REQUIRES_REVIEW"
+      ]
+    },
+    "overtime_review_status": {
+      "type": "string",
+      "enum": [
+        "REQUIRES_REVIEW",
+        "STATUTORY_RULES_APPLY",
+        "DOCUMENTED_ARRANGEMENT_REVIEWED"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "blue"
+      ]
+    },
+    "review_reference": {
+      "type": "string",
+      "description": "Reference to the reviewed contract, agreement or payroll/legal review"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "request_key": {
+      "type": "string",
+      "description": "Client UUID (idempotency)"
+    },
+    "replaced_arrangement_id": {
+      "type": "string",
+      "description": "Previous arrangement whose period this one closed"
+    },
+    "replaced_previous_through": {
+      "type": "string",
+      "description": "Previous arrangement's end date before it was closed (restored if this row is voided)"
+    },
+    "created_by_internal_user_id": {
+      "type": "string"
+    },
+    "created_by_email": {
+      "type": "string"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "period_closed_at": {
+      "type": "string"
+    },
+    "period_closed_by_email": {
+      "type": "string"
+    },
+    "voided_at": {
+      "type": "string"
+    },
+    "voided_by_email": {
+      "type": "string"
+    },
+    "void_reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "worker_profile_id",
+    "status",
+    "effective_from",
+    "compensation_type",
+    "workweek_days",
+    "weekly_rest_day",
+    "holiday_calendar",
+    "legal_framework",
+    "overtime_review_status",
+    "created_by_internal_user_id",
+    "created_at"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    }
+  }
+}

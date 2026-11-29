@@ -2,6 +2,13 @@ import { canManageAttendance } from './attendanceAuth.js';
 import { resolveCaller } from './workforceAuth.js';
 import { iso, payrollRange } from './payrollHoursCalendar.js';
 import { buildPayrollHoursReport } from './payrollHoursReport.js';
+import { employmentForMonth } from './employmentPolicy.js';
+import { addDays } from './workScheduleReport.js';
+
+// Only non-monetary fields ever leave the confidential employment entity through this report.
+const publicEmployment = (a) => ({ worker_profile_id: a.worker_profile_id, status: a.status, effective_from: a.effective_from,
+  effective_through: a.effective_through, compensation_type: a.compensation_type, holiday_calendar: a.holiday_calendar,
+  legal_framework: a.legal_framework, overtime_review_status: a.overtime_review_status, global_overtime_review_status: a.global_overtime_review_status });
 
 class PayrollScopeError extends Error {}
 async function readRows(entity, query, limit) {
@@ -39,7 +46,7 @@ export async function servePayrollHours(base44, req, now = new Date()) {
     if (!range || !validWorker) return Response.json({ error: 'יש לבחור חודש ועובד תקינים' }, { status: 400 });
     const scope = workerId ? { worker_profile_id: workerId } : {};
     const lo = iso(range.lower), hi = iso(range.upper);
-    const [records, requests, arrangements, profiles] = await Promise.all([
+    const [records, requests, arrangements, profiles, employmentRows] = await Promise.all([
       readRows(db.AttendanceRecord, { ...scope, status: { $ne: 'VOIDED' }, $or: [
         { effective_start_at: { $gte: lo, $lt: hi } },
         { effective_start_at: { $lt: lo }, effective_end_at: { $gt: lo } },
@@ -50,8 +57,10 @@ export async function servePayrollHours(base44, req, now = new Date()) {
       readRows(db.AttendanceCorrectionRequest, { ...scope, status: { $in: ['PENDING', 'APPROVING'] } }, 2000),
       readRows(db.PayrollHoursArrangement, { ...scope, effective_from: { $lte: range.through }, effective_through: { $gte: range.from } }, 2000),
       readRows(db.WorkerProfile, workerId ? { id: workerId } : {}, 2000),
+      readRows(db.EmploymentArrangement, { ...scope, status: 'ACTIVE', effective_from: { $lte: addDays(range.next, -1) } }, 4000),
     ]);
-    const report = buildPayrollHoursReport({ records, requests, arrangements, profiles, workerId, range, now: now.getTime() });
+    const employment = employmentForMonth(employmentRows.map(publicEmployment), range);
+    const report = buildPayrollHoursReport({ records, requests, arrangements, profiles, employment, workerId, range, now: now.getTime() });
     if (workerId && !report.workers.length) return Response.json({ error: 'העובד לא נמצא' }, { status: 404 });
     return Response.json({ ...report, month, worker_id: workerId || null, generated_at: now.toISOString(), payroll_ready: false }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
