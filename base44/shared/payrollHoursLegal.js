@@ -39,21 +39,34 @@ function specialPieces(p, windows) {
   });
 }
 
-// Moves weekly-rest time worked beyond the reviewed daily limit into the rest-overtime tiers (no double counting).
-function splitRestOvertime(pieces, limit, totals) {
-  let used = 0, overtime = 0;
+// One chronological pass over the whole day (ordinary, weekly-rest and holiday time together) against the
+// reviewed daily limit. Every minute is classified exactly once:
+//  - ordinary within the limit → regular (subject to the weekly quota); beyond it → 125% / 150%
+//  - weekly rest within the limit → weekly_rest (150%); beyond it → 175% / 200%
+//  - holiday / ambiguous-window time → never priced, but it still consumes the daily limit and overtime hours.
+// The "first two overtime hours of the day" are shared across all time in chronological order. Ordinary time
+// above the weekly quota is weekly overtime and takes the day's remaining first-two-hour allowance afterwards.
+function classifyDay(pieces, limit, totals, week) {
+  let used = 0, overtime = 0, within = 0;
+  const tier = (ms) => { const first = Math.min(ms, Math.max(0, 120 * MINUTE - overtime)); overtime += ms; return [first, ms - first]; };
   for (const p of [...pieces].sort((a, b) => a.start - b.start)) {
-    const len = p.end - p.start, over = len - Math.max(0, Math.min(limit - used, len));
-    if (p.kind === 'weekly_rest' && over > 0) {
-      const first = Math.min(over, Math.max(0, 120 * MINUTE - overtime));
-      totals.weekly_rest -= over;
-      totals.weekly_rest_ot175 += first;
-      totals.weekly_rest_ot200 += over - first;
-    }
+    const len = p.end - p.start, inside = Math.max(0, Math.min(limit - used, len)), over = len - inside;
     used += len;
-    overtime += over;
+    if (p.kind === 'holiday' || p.kind === 'unresolved') { totals[p.kind] += len; tier(over); continue; }
+    const [first, rest] = tier(over);
+    if (p.kind === 'weekly_rest') { totals.weekly_rest += inside; totals.weekly_rest_ot175 += first; totals.weekly_rest_ot200 += rest; }
+    else { within += inside; totals.overtime125 += first; totals.overtime150 += rest; }
   }
+  totals.regular = Math.min(within, week.remaining);
+  week.remaining -= totals.regular;
+  const [first, rest] = tier(within - totals.regular);
+  totals.overtime125 += first;
+  totals.overtime150 += rest;
 }
+
+// Any of these means a threshold or the time itself is unverified: the whole week stays unresolved (no premiums).
+// SPECIAL alone (reviewed rest/holiday windows) is classified but still keeps the week under review.
+const BLOCKING = ['ARRANGEMENT', 'ATTENDANCE', 'NIGHT', 'DAILY_LIMIT'];
 
 export function classifyPayrollWeek(week, days, arrangements) {
   const rule = reviewedWeek(arrangements, week);
@@ -69,21 +82,12 @@ export function classifyPayrollWeek(week, days, arrangements) {
   }
   const prepared = days.map((d) => ({ ...d, pieces: rule ? d.verified.flatMap((p) => specialPieces(p, rule.windows)) : d.verified }));
   if (prepared.some((d) => d.pieces.some((p) => p.kind))) reasons.add('SPECIAL');
-  let weeklyRemaining = rule?.weekly ?? 0;
+  const blocked = [...reasons].some((r) => BLOCKING.includes(r));
+  const quota = { remaining: rule?.weekly ?? 0 };
   for (const day of prepared) {
     const totals = emptyLegal();
-    for (const p of day.pieces) if (p.kind) totals[p.kind] += p.end - p.start;
-    if (rule?.limits.has(day.date)) splitRestOvertime(day.pieces, rule.limits.get(day.date), totals);
-    const ordinary = sumSpans(day.pieces.filter((p) => !p.kind));
-    if (reasons.size) totals.unresolved += ordinary;
-    else if (ordinary) {
-      const dailyOrdinary = Math.min(ordinary, rule.limits.get(day.date));
-      totals.regular = Math.min(dailyOrdinary, weeklyRemaining);
-      weeklyRemaining -= totals.regular;
-      const overtime = ordinary - totals.regular;
-      totals.overtime125 = Math.min(overtime, 120 * MINUTE);
-      totals.overtime150 = overtime - totals.overtime125;
-    }
+    if (blocked) totals.unresolved = sumSpans(day.pieces);
+    else if (day.pieces.length) classifyDay(day.pieces, rule.limits.get(day.date), totals, quota);
     result.set(day.date, totals);
   }
   return { days: result, reasons: [...reasons] };

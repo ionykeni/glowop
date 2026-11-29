@@ -104,7 +104,8 @@ test('exact reviewed weekly-rest and holiday windows categorize distinct portion
     { kind: 'holiday', start_at: at(d, '10:00'), end_at: at(d, '13:00') },
   ] });
   const w = run([record], { arrangements: [p] });
-  assert.deepEqual([w.legal.weekly_rest, w.legal.holiday, w.legal.unresolved], [2 * H, 2 * H, 2 * H]);
+  // 08–10 rest, 10–11 overlapping windows (ambiguous → unresolved), 11–13 holiday, 13–14 ordinary (within the limit → regular).
+  assert.deepEqual([w.legal.weekly_rest, w.legal.holiday, w.legal.unresolved, w.legal.regular], [2 * H, 2 * H, H, H]);
   assert.ok(w.review_weeks[0].reasons.includes('SPECIAL'));
   assert.equal(Object.values(w.legal).reduce((a, b) => a + b), w.hours.verified);
 });

@@ -99,3 +99,79 @@ test('simplified form: empty advanced settings are stored as requires-review, ni
     night_rule_start: '22:00', night_rule_end: '06:00', night_rule_min_minutes: 240, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED', review_reference: 'חוזה' });
   assert.equal(n.value.night_shift_allowance, 250);
 });
+
+// ── V2 safety review ─────────────────────────────────────────────────────────────────────────────
+const hourly = (extra = {}) => emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40, ...extra });
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
+const restWindow = { kind: 'weekly_rest', start_at: at('2026-11-13', '17:00'), end_at: at('2026-11-14', '19:00') };
+
+test('mixed day, rest first: ordinary time after the rest window is overtime, not regular', () => {
+  const d = '2026-11-14'; // Saturday: 10:00–19:00 rest (9h), 19:00–21:00 ordinary (2h), limit 8h
+  const w = worker([rec('s', d, '10:00', '21:00')], { arrangements: [reviewed({ [d]: 480 }, { special_windows: [restWindow] })] });
+  const l = w.legal;
+  assert.deepEqual([l.weekly_rest, l.weekly_rest_ot175, l.weekly_rest_ot200, l.regular, l.overtime125, l.overtime150], [8 * H, H, 0, 0, H, H]);
+  const p = pay(w, [hourly()]);
+  near(p.base_pay, 11 * 40);
+  near(p.premium_pay, 8 * 40 * 0.5 + 1 * 40 * 0.75 + 1 * 40 * 0.25 + 1 * 40 * 0.5);
+});
+
+test('mixed day, ordinary first: the first-two-overtime-hours allowance is shared chronologically', () => {
+  const d = '2026-11-13'; // Friday: 08:00–17:00 ordinary (9h), 17:00–19:00 rest (2h), limit 8h
+  const w = worker([rec('f', d, '08:00', '19:00')], { arrangements: [reviewed({ [d]: 480 }, { special_windows: [restWindow] })] });
+  const l = w.legal;
+  assert.deepEqual([l.regular, l.overtime125, l.overtime150, l.weekly_rest, l.weekly_rest_ot175, l.weekly_rest_ot200], [8 * H, H, 0, 0, H, H]);
+  assert.equal(Object.values(l).reduce((a, b) => a + b), w.hours.verified, 'every minute classified exactly once');
+});
+
+test('no premium from an unverified threshold: a missing daily limit leaves the whole week unresolved', () => {
+  const d = '2026-11-14';
+  const w = worker([rec('s', d, '10:00', '21:00')], { arrangements: [reviewed({}, { special_windows: [restWindow] })] });
+  assert.equal(w.legal.unresolved, 11 * H);
+  assert.equal(w.legal.weekly_rest + w.legal.weekly_rest_ot175 + w.legal.weekly_rest_ot200, 0);
+  const p = pay(w, [hourly()]);
+  assert.equal(p.base_pay, 0);
+  assert.equal(p.total_pay, null);
+  assert.deepEqual(p.unpriced, [{ code: 'PREMIUM_UNKNOWN', ms: 11 * H }]);
+});
+
+test('unresolved hours are never folded into a base-rate estimate and there is no total', () => {
+  const p = pay(worker([rec('a', '2026-11-08', '08:00', '16:00')]), [hourly()]);
+  assert.equal(p.base_pay, 0);
+  assert.equal(p.calculated_pay, 0);
+  assert.equal(p.total_pay, null);
+  assert.deepEqual(p.unpriced, [{ code: 'PREMIUM_UNKNOWN', ms: 8 * H }]);
+});
+
+test('daily: an overnight session is one shift, not two', () => {
+  const p = pay(worker([rec('n', '2026-11-10', '20:00', '06:00')]), [emp('e1', { compensation_type: 'DAILY', daily_wage: 550, daily_work_definition: 'משמרת' })]);
+  assert.equal(p.daily_shifts, 1);
+  assert.equal(p.base_pay, 550);
+  assert.equal(p.total_pay, null, 'overtime treatment for daily workers is unpriced');
+  assert.equal(p.unpriced[0].code, 'DAILY_OVERTIME');
+});
+
+test('partial-month monthly salary: no base, no total, proration listed as unpriced', () => {
+  const p = pay(worker([rec('a', '2026-11-20', '08:00', '16:00')]), [emp('e1', { compensation_type: 'MONTHLY', monthly_salary: 12000, effective_from: '2026-11-16' })]);
+  assert.equal(p.total_pay, null);
+  assert.ok(p.unpriced.some((u) => u.code === 'MONTHLY_PRORATION'));
+});
+
+test('historical effective-dated wages: each day priced at the wage in effect that day', () => {
+  const days = { '2026-11-08': 480, '2026-11-20': 480 };
+  const w = worker([rec('a', '2026-11-08', '08:00', '16:00'), rec('b', '2026-11-20', '08:00', '16:00')], { arrangements: [reviewed(days)] });
+  const p = pay(w, [hourly({ effective_through: '2026-11-15' }), emp('e2', { compensation_type: 'HOURLY', hourly_wage: 45, effective_from: '2026-11-16' })]);
+  assert.deepEqual(p.lines.map((l) => l.base_pay), [8 * 40, 8 * 45]);
+  assert.equal(p.total_pay, 8 * 40 + 8 * 45);
+  assert.equal(p.complete, true);
+});
+
+test('days without an arrangement stay unpriced with their hours; inputs are never mutated', () => {
+  const records = [rec('a', '2026-11-08', '08:00', '16:00'), rec('b', '2026-11-20', '08:00', '16:00')].map(Object.freeze);
+  const before = JSON.stringify(records);
+  const w = worker(records, { arrangements: [reviewed({ '2026-11-08': 480, '2026-11-20': 480 })] });
+  const p = pay(w, [hourly({ effective_from: '2026-11-10' })]);
+  assert.ok(p.flags.includes('NO_ARRANGEMENT'));
+  assert.deepEqual(p.unpriced, [{ code: 'NO_ARRANGEMENT', ms: 8 * H }]);
+  assert.equal(p.total_pay, null);
+  assert.equal(JSON.stringify(records), before);
+});

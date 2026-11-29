@@ -4,29 +4,30 @@ import { buildXlsx, XLSX_STYLE as S } from "../../../lib/xlsxWriter.js";
 import { COMPENSATION_LABELS } from "../../../lib/employmentLabels.js";
 import { WORKER_TEAMS } from "../../../lib/workScheduleConfig.js";
 import { detailSheet, summaryColumns, summaryRow, LEGAL_KEYS, SUMMARY_COLUMNS } from "../../attendance/payrollXlsx.js";
-import { PAY_FLAGS } from "./payPrepLabels.js";
+import { NO_TOTAL, PAY_FLAGS, unpricedText } from "./payPrepLabels.js";
 
-export const PAY_COLUMNS = ["צוות", "משמרות יומיות שנספרו", "משמרות לילה מזכות", "תוספת לילה חוזית", "שכר בסיס", "תוספות (שעות נוספות / מנוחה)", "סה״כ שחושב", "מצב", "חוסרים לבדיקה"];
+export const PAY_COLUMNS = ["צוות", "משמרות יומיות שנספרו", "משמרות לילה מזכות", "תוספת לילה חוזית", "שכר בסיס", "תוספות (שעות נוספות / מנוחה)",
+  "רכיבים שחושבו (הערכה)", "סה״כ (רק ללא חוסרים)", "לא תומחר", "מצב", "חוסרים לבדיקה"];
 const teamName = (id) => WORKER_TEAMS.find((t) => t.id === id)?.label || "אחר";
 const m = (v, total) => (v == null ? null : { v, s: total ? S.totalMoney : S.money });
 
 function payCells(p, total = false) {
   return [teamName(p.team), p.daily_shifts, p.night_shifts == null ? "לא נספר" : p.night_shifts, m(p.night_allowance, total),
-    m(p.base_pay, total), m(p.premium_pay, total), m(p.total_pay, total), p.complete ? "ללא חוסרים ידועים – לבדיקת חשב שכר" : "טיוטה – נדרש בירור",
-    p.flags.map((f) => PAY_FLAGS[f] || f).join(" | ")];
+    m(p.base_pay, total), m(p.premium_pay, total), m(p.calculated_pay, total), p.total_pay == null ? NO_TOTAL : m(p.total_pay, total),
+    unpricedText(p.unpriced), p.complete ? "ללא חוסרים ידועים – לבדיקת חשב שכר" : "טיוטה – נדרש בירור", p.flags.map((f) => PAY_FLAGS[f] || f).join(" | ")];
 }
 
 function teamTotal(rows, team) {
   const acc = { hours: { verified: 0, active: 0, unverified: 0, pending: 0 }, legal: Object.fromEntries(LEGAL_KEYS.map((k) => [k, 0])), pending_count: 0, worked_days: 0,
-    team, daily_shifts: 0, night_shifts: 0, night_allowance: 0, base_pay: 0, premium_pay: 0, total_pay: 0, complete: true, flags: [] };
+    team, daily_shifts: 0, night_shifts: 0, night_allowance: 0, base_pay: 0, premium_pay: 0, calculated_pay: 0, complete: true, flags: [], unpriced: [] };
   for (const { w, p } of rows) {
     for (const k of Object.keys(acc.hours)) acc.hours[k] += w.hours[k];
     for (const k of LEGAL_KEYS) acc.legal[k] += w.legal[k];
     acc.pending_count += w.pending_count; acc.worked_days += w.worked_days;
-    for (const k of ["daily_shifts", "night_shifts", "night_allowance", "base_pay", "premium_pay", "total_pay"]) acc[k] += p[k] || 0;
+    for (const k of ["daily_shifts", "night_shifts", "night_allowance", "base_pay", "premium_pay", "calculated_pay"]) acc[k] += p[k] || 0;
     acc.complete &&= p.complete;
   }
-  return acc;
+  return { ...acc, total_pay: acc.complete ? acc.calculated_pay : null };
 }
 
 export function payPrepWorkbook({ report, pay }, label) {

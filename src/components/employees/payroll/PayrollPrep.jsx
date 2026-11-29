@@ -13,7 +13,7 @@ import PayPrepRow, { LEGAL_COLS } from "./PayPrepRow";
 import { PAY_NOTICE, money } from "./payPrepLabels";
 import { payPrepWorkbook } from "./payPrepXlsx";
 
-const HEAD = ["עובד", "מאומת", ...LEGAL_COLS.map((k) => PAYROLL_LEGAL[k]), "ימים", "לילות מזכים", "תוספת לילה", "בסיס", "תוספות", "סה״כ שחושב", "מצב"];
+const HEAD = ["עובד", "מאומת", ...LEGAL_COLS.map((k) => PAYROLL_LEGAL[k]), "ימים", "לילות מזכים", "תוספת לילה", "בסיס", "תוספות", "רכיבים שחושבו", "סה״כ", "מצב"];
 
 export default function PayrollPrep({ workers }) {
   const current = monthOf(israelToday());
@@ -41,7 +41,7 @@ export default function PayrollPrep({ workers }) {
             <tbody>{q.data.pay.map((p) => <PayPrepRow key={p.worker_profile_id} p={p} />)}</tbody>
           </table>
           {!workerId && <div className="flex flex-wrap gap-2 border-t border-warm-line/60 p-3 text-xs">
-            {q.data.teams.map((t) => <span key={t.team} className="rounded-full bg-cream px-3 py-1">סה״כ {WORKER_TEAMS.find((x) => x.id === t.team)?.label || "אחר"}: {money(t.total_pay)} · {t.workers} עובדים{t.complete ? "" : " · טיוטה"}</span>)}
+            {q.data.teams.map((t) => <span key={t.team} className="rounded-full bg-cream px-3 py-1">סה״כ {WORKER_TEAMS.find((x) => x.id === t.team)?.label || "אחר"}: {t.total_pay == null ? `רכיבים שחושבו ${money(t.calculated_pay)} (הערכה, לא סה״כ)` : money(t.total_pay)} · {t.workers} עובדים</span>)}
           </div>}
         </div>}
     </section>

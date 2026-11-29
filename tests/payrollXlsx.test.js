@@ -67,11 +67,33 @@ test('general export has no money; confidential export appends pay columns and t
   const general = unzip(payrollWorkbook(report, 'נובמבר 2026'))['xl/worksheets/sheet1.xml'];
   assert.doesNotMatch(general, /שכר בסיס|תוספת לילה/);
   const pay = report.workers.map((w, i) => ({ worker_profile_id: w.id, team: i ? 'HOUSEKEEPING' : 'OPERATIONS', lines: [{ compensation_type: 'HOURLY' }],
-    daily_shifts: w.worked_days, night_shifts: null, night_allowance: 0, base_pay: 100 * (i + 1), premium_pay: 0, total_pay: 100 * (i + 1), complete: false, flags: ['NOT_VERIFIED'] }));
+    daily_shifts: w.worked_days, night_shifts: null, night_allowance: 0, base_pay: 100 * (i + 1), premium_pay: 0, calculated_pay: 100 * (i + 1), total_pay: null,
+    unpriced: [{ code: 'PREMIUM_UNKNOWN', ms: 90 * 60_000 }], complete: false, flags: ['NOT_VERIFIED', 'PREMIUM_UNKNOWN'] }));
   const f = unzip(payPrepWorkbook({ report, pay }, 'נובמבר 2026'));
   assert.match(f['xl/worksheets/sheet1.xml'], /שכר בסיס/);
   assert.match(f['xl/worksheets/sheet1.xml'], /סה״כ צוות/);
   assert.match(f['xl/workbook.xml'], /סיכום עובדים.*פירוט שעות/);
+  // An incomplete worker never gets a total cell: the estimate is labelled and the unpriced hours are listed.
+  assert.match(f['xl/worksheets/sheet1.xml'], /אין סה״כ – קיימים רכיבים שלא תומחרו/);
+  assert.match(f['xl/worksheets/sheet1.xml'], /רכיבים שחושבו \(הערכה\)/);
+  assert.match(f['xl/worksheets/sheet1.xml'], /\(01:30\)/);
+});
+
+test('both exports store exact decimal hours (01:30 = 1.5, 01:50 = 1.8333…) and [hh]:mm serials, unrounded', () => {
+  const recs = [rec('x', 'w1', '2026-11-08T06:00:00Z', '2026-11-08T07:30:00Z'), rec('y', 'w2', '2026-11-09T06:00:00Z', '2026-11-09T07:50:00Z')];
+  const b = buildPayrollHoursReport({ records: recs, requests: [], arrangements: [], profiles, range: payrollRange('2026-11'), now: Date.parse('2026-12-02T00:00:00Z') });
+  const r = { ...b, month: '2026-11', worker_id: null, generated_at: '2026-12-02T00:00:00Z' };
+  const pay = r.workers.map((w) => ({ worker_profile_id: w.id, team: 'OPERATIONS', lines: [], daily_shifts: 1, night_shifts: null, night_allowance: 0,
+    base_pay: null, premium_pay: 0, calculated_pay: 0, total_pay: null, unpriced: [], complete: false, flags: [] }));
+  for (const bytes of [payrollWorkbook(r, 'נובמבר 2026'), payPrepWorkbook({ report: r, pay }, 'נובמבר 2026')]) {
+    const files = unzip(bytes), xml = files['xl/worksheets/sheet1.xml'];
+    assert.deepEqual(values(xml, 'E').slice(0, 2), [1.5, 110 / 60], 'decimal column keeps full precision');
+    assert.deepEqual(values(xml, 'D').slice(0, 2), [90 / 1440, 110 / 1440], 'duration column is an exact Excel day fraction');
+    assert.match(files['xl/styles.xml'], /formatCode="\[hh\]:mm"/);
+  }
+  assert.equal(110 / 60, 1.8333333333333333);
+  assert.equal(duration(110 * 60_000), '01:50');
+  assert.equal(decimalHours(110 * 60_000), 110 / 60);
 });
 
 test('Israel local clock times and single-worker naming', () => {

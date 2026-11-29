@@ -14,7 +14,8 @@ test('single-worker PDF markup is escaped, right-to-left Hebrew, A4, and repeats
   assert.match(html, /<html lang="he" dir="rtl">/);
   assert.match(html, /@page\s*\{\s*size: A4 portrait/);
   assert.match(html, /thead \{ display: table-header-group; \}/);
-  assert.match(html, /<bdi dir="ltr">01:00:00<\/bdi>/);
+  assert.match(html, /<bdi dir="ltr">01:00<\/bdi>/);
+  assert.doesNotMatch(html, /\d\d:\d\d:\d\d/, 'durations are 24-hour HH:mm, never HH:mm:ss');
   assert.match(html, /עובד &lt;בדיקה&gt;/);
   assert.doesNotMatch(html, /<בדיקה>/);
   for (const name of ['נדרש בירור', 'רשומות יומיות', 'כניסה בפועל', 'יציאה בפועל', 'סה״כ ליום', 'לא דוח סופי לשכר', 'בקשות תיקון ממתינות']) assert.ok(html.includes(name), name);
