@@ -304,6 +304,7 @@ export default function MechinaSpaces() {
       await Promise.all(applicableBlocks.map(block => base44.functions.invoke("manageActivitySpaceBlock", {
         action: "cancel",
         id: block.id,
+        scope: "MECHINA_ONLY",
         resolution_notes: "הופעל מחדש ממסך בקשות מרחבים",
       })));
       setSpaceBlocks(current => current.filter(block => !applicableBlocks.some(item => item.id === block.id)));
@@ -325,6 +326,7 @@ export default function MechinaSpaces() {
       end_time: end_date ? "23:59" : null,
       is_open_ended: !end_date,
       reason_type: "TEMPORARILY_CLOSED",
+      scope: "MECHINA_ONLY",
       reason_notes: "הושבת ממסך בקשות מרחבים",
     };
     setTogglingSpaceId(space.id);

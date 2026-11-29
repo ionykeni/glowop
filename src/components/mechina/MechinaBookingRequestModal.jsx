@@ -46,7 +46,7 @@ export default function MechinaBookingRequestModal({ open, onClose, onSubmitted,
   };
   useEffect(() => { refreshSpaces(); }, []);
   useEffect(() => base44.entities.ActivitySpace.subscribe(() => { refreshSpaces(); }), []);
-  const isBlocked = spaceId => !!findBlockingSpace(blocks, spaceId, form.date, form.start_time, form.end_time);
+  const isBlocked = spaceId => !!findBlockingSpace(blocks, spaceId, form.date, form.start_time, form.end_time, true);
 
   const set = (field, val) => setForm(f => ({ ...f, [field]: val }));
   const toggle = (field) => setForm(f => ({ ...f, [field]: !f[field] }));

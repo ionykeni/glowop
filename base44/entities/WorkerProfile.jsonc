@@ -49,5 +49,11 @@
   "required": [
     "full_name",
     "is_active"
-  ]
+  ],
+  "rls": {
+    "read": {},
+    "create": false,
+    "update": false,
+    "delete": false
+  }
 }

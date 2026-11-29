@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
+import { isPersonalAttendanceOnly } from '../../shared/attendanceIdentity.js';
 
 // Resolves the signed-in user's InternalUser row (role used by the UI).
 // Security: there is NO testing-agent bypass. The former `is_test_agent_user` → ADMIN shortcut was removed
@@ -28,7 +29,7 @@ Deno.serve(async (req) => {
       return Response.json({ found: false, email: normalizedEmail });
     }
 
-    return Response.json({ found: true, email: match.email, role: match.role, active: match.active, name: match.name });
+    return Response.json({ found: true, email: match.email, role: match.role, active: match.active, name: match.name, personal_attendance_only: isPersonalAttendanceOnly(user, match) });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }

@@ -1,6 +1,7 @@
 import { AUTO_CLOSE_MS, attendanceAccess } from './attendancePolicy.js';
 import { addDays, isDate, isTime, localDateOf, localTimeOf, localToUtcMs } from './workScheduleReport.js';
 import { normalizeEmail, pickActiveInternalUser } from './workforcePolicy.js';
+import { isPersonalAttendanceOnly } from './attendanceIdentity.js';
 
 export const HOUR = 3600000;
 export const GRACE = 2 * HOUR;
@@ -86,7 +87,7 @@ export function buildAttendanceAlerts({ now, attendance, shifts, schedules, prof
   const managers = MANAGEMENT.map((email) => {
     const id = ids.byEmail(email);
     if (!id) warn(email);
-    return id;
+    return isPersonalAttendanceOnly({ id, email }) ? null : id;
   }).filter(Boolean);
   const byWorker = new Map(), timed = new Map(), events = [];
   const today = localDateOf(now), dates = new Set([localDateOf(now - GRACE), today]);

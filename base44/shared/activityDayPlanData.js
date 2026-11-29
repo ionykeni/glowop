@@ -1,6 +1,7 @@
 // Read-only data loaders shared by the activity-day planner (preview) and the activity-day execution.
 // Nothing here writes data.
 import { isGroupOperationallyEnabled } from './groupOperationalIsolation.js';
+import { assignedMechinaGroups, activityBlockScope, MECHINA_ONLY } from './activityBlockScope.js';
 import { groupDayPresence, isSelectablePresence, stationGroupCheck, evaluateStationSpace, worstStatus } from './activityDayPlanning.js';
 
 export const CANDIDATE_STATUSES = ['CONFIRMED', 'PENDING_APPROVAL'];
@@ -76,7 +77,9 @@ export async function buildPreview(db, date, stations, groupsById, excludeShared
     : [];
   const standaloneSpaceIdsByReservation = {};
   for (const a of assignments) (standaloneSpaceIdsByReservation[a.reservation_id] ||= []).push(a.activity_space_id);
-  const ctx = { date, spacesById, blocks, groupItems, standalone, standaloneSpaceIdsByReservation, pendingRequests, stations };
+  const mechinaGroups = blocks.some(b => activityBlockScope(b) === MECHINA_ONLY)
+    ? await assignedMechinaGroups(db, stations.flatMap(s => s.groups.map(g => g.group_id))) : new Set();
+  const ctx = { date, spacesById, blocks, groupItems, standalone, standaloneSpaceIdsByReservation, pendingRequests, stations, mechinaGroups };
 
   return stations.map(station => {
     const issues = evaluateStationSpace(station, ctx);

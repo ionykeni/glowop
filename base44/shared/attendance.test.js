@@ -156,7 +156,7 @@ test("10+12. employees cannot touch another worker's attendance; managers can, f
   assert.equal((await saveCorrection(db, emp1, { worker: W2, input, requestId: rid(), now: at("2026-11-24T08:00:00Z") })).status, 403);
   assert.equal((await voidRecord(db, emp1, { recordId: rec.id, requestId: rid(), now: at("2026-11-24T08:00:00Z") })).status, 403);
   assert.equal(db.AttendanceCorrection.rows.length, 0);
-  assert.equal((await recordAudit(db, emp1, rec.id)).status, 403);
+  assert.equal((await recordAudit(db, emp1, rec.id)).status, 404); // Other workers' IDs are indistinguishable from missing records.
   const m = await saveCorrection(db, admin, { recordId: rec.id, input: { ...input, note: "לפי דיווח" }, requestId: rid(), now: at("2026-11-24T08:00:00Z") });
   assert.equal(m.record.worked_minutes, 480);
   assert.equal(db.AttendanceCorrection.rows[0].by_manager, true);

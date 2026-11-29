@@ -1,6 +1,7 @@
 import { guardOperationalClient } from '../../shared/groupWriteGuard.js';
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { isMechinaRequestsEnabled, MECHINA_DISABLED_REASON } from '../../shared/mechinaSpaceEligibility.js';
+import { checkActivitySpaceConflict } from '../../shared/activitySpaceAvailability.js';
 
 const ADMIN_ROLES = ["SUPER_ADMIN", "ADMIN", "OPERATIONS"];
 
@@ -13,13 +14,7 @@ function timesOverlap(s1, e1, s2, e2) {
   return timeToMinutes(s1) < timeToMinutes(e2) && timeToMinutes(s2) < timeToMinutes(e1);
 }
 
-function reservationOverlapsBlock(block, date, startTime, endTime) {
-  const reservationStart = `${date}T${startTime}`;
-  const reservationEnd = `${date}T${endTime}`;
-  const blockStart = `${block.start_date}T${block.start_time}`;
-  if (block.is_open_ended) return reservationEnd > blockStart;
-  return reservationStart < `${block.end_date}T${block.end_time}` && blockStart < reservationEnd;
-}
+
 
 export default async function(req) {
   try {
@@ -98,32 +93,9 @@ export default async function(req) {
     const profiles = await base44.asServiceRole.entities.OperationalGroupProfile.filter({ group_id: mechina_group_id });
     const profile = profiles[0] || null;
 
-    // ── Physical space blocks are the source of truth for temporary closures ──
-    const activeBlocks = await base44.asServiceRole.entities.ActivitySpaceBlock.filter({
-      activity_space_id: space_id,
-      status: "ACTIVE",
-    });
-    const blocking = activeBlocks.find(block => reservationOverlapsBlock(block, date, start_time, end_time));
-    if (blocking) {
-      return Response.json({
-        success: false,
-        error: "המרחב הזה לא זמין בזמן הזה",
-        detail: blocking.is_open_ended ? "חסום עד תיקון" : "",
-        block: { space_name: space.name, reason_type: blocking.reason_type, start_date: blocking.start_date, end_date: blocking.end_date, start_time: blocking.start_time, end_time: blocking.end_time, is_open_ended: !!blocking.is_open_ended, notes: blocking.reason_notes || "" },
-      }, { status: 200 });
-    }
-
-    // ── Conflict A: ACTIVE GroupScheduleItem ────────────────────────────────
-    const activeBookings = await base44.asServiceRole.entities.GroupScheduleItem.filter({
-      activity_space_id: space_id,
-      date: date,
-      status: "ACTIVE",
-    });
-    for (const b of activeBookings) {
-      if (timesOverlap(start_time, end_time, b.start_time, b.end_time)) {
-        return Response.json({ success: false, error: "המרחב תפוס בשעה זו" }, { status: 200 });
-      }
-    }
+    const spaceCheck = { spaceId: space_id, date, startTime: start_time, endTime: end_time, isMechina: true };
+    const conflict = await checkActivitySpaceConflict(base44, spaceCheck);
+    if (conflict) return Response.json({ success: false, error: conflict.block ? 'המרחב הזה לא זמין בזמן הזה' : conflict.message, block: conflict.block });
 
     // ── Conflict B: PENDING CommonSpaceBookingRequest ────────────────────────
     const pendingRequests = await base44.asServiceRole.entities.CommonSpaceBookingRequest.filter({
@@ -168,7 +140,7 @@ export default async function(req) {
       // Refresh immediately before booking: an admin may have disabled this space while checks ran.
       const currentSpace = await base44.asServiceRole.entities.ActivitySpace.get(space_id);
       const currentRequest = await base44.asServiceRole.entities.CommonSpaceBookingRequest.get(newRequest.id);
-      if (!isMechinaRequestsEnabled(currentSpace) || currentSpace.is_bookable === false || currentRequest.status !== 'PENDING') {
+      if (!isMechinaRequestsEnabled(currentSpace) || currentRequest.status !== 'PENDING' || await checkActivitySpaceConflict(base44, spaceCheck)) {
         // Only this newly-created, unbooked request is cleaned up; existing reservations are untouched.
         if (currentRequest.status === 'PENDING') await base44.asServiceRole.entities.CommonSpaceBookingRequest.delete(newRequest.id);
         return Response.json({ success: false, error: 'הזמינות השתנתה במהלך השליחה. לא נוצרה הזמנה; יש לרענן את הטופס.' });

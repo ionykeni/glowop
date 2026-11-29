@@ -81,6 +81,7 @@ async function revalidate(base44, db, date, planStations, sharedIds, pendingIds)
     const batch = toCheck.slice(i, i + 6);
     const conflicts = await Promise.all(batch.map(r => checkActivitySpaceConflict(base44, {
       spaceId: r.space_id, date, startTime: r.start_time, endTime: r.end_time, excludeSharedActivityId: sharedByStation[r.station_id] || null,
+      groupIds: r.groups.map(g => g.group_id),
     })));
     conflicts.forEach((c, j) => {
       if (!c) return;

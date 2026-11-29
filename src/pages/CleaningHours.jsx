@@ -4,7 +4,7 @@
  * per-day totals. The monthly report opens separately via "הצג דוח".
  */
 import { useState, useMemo } from "react";
-import { base44 } from "@/api/base44Client";
+import { invokeWorkforce } from "@/lib/workforceApi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useRoleContext } from "@/lib/RoleContext";
@@ -32,11 +32,6 @@ export default function CleaningHours() {
   const navigate = useNavigate();
   const [showForm, setShowForm] = useState(false);
 
-  const { data: user } = useQuery({
-    queryKey: ["me"],
-    queryFn: () => base44.auth.me(),
-  });
-
   // Role resolved on the server for the signed-in identity (no direct InternalUser read)
   const { role } = useRoleContext();
   const myRole = role || "VIEWER";
@@ -44,7 +39,7 @@ export default function CleaningHours() {
 
   const { data: shifts = [] } = useQuery({
     queryKey: ["cleaningWorkShifts"],
-    queryFn: () => base44.entities.CleaningWorkShift.list("-date", 500),
+    queryFn: async () => (await invokeWorkforce('cleaningHoursAccess', { action: 'list' })).shifts,
   });
 
   const refetch = () => queryClient.invalidateQueries({ queryKey: ["cleaningWorkShifts"] });
@@ -71,10 +66,7 @@ export default function CleaningHours() {
   );
 
   const handleSave = async (data) => {
-    await base44.entities.CleaningWorkShift.create({
-      ...data,
-      created_by: user?.email || "",
-    });
+    await invokeWorkforce('cleaningHoursAccess', { action: 'create', shift: data });
     setShowForm(false);
     refetch();
   };

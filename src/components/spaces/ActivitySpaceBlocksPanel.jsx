@@ -25,7 +25,7 @@ export default function ActivitySpaceBlocksPanel({ spaces, blocks, role }) {
     setSaving(true);
     setError("");
     try {
-      const preview = await invoke({ action: "preview", block: form });
+      const preview = await invoke({ action: "preview", id: editing?.id, block: form });
       if (preview.conflicts?.length) setConflicts({ rows: preview.conflicts, pending: { form, id: editing?.id } });
       else { await invoke({ action: "save", id: editing?.id, block: form }); setEditing(null); await refresh(); }
     } catch (err) { setError(errorMessage(err)); }

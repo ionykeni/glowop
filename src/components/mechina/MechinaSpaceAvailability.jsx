@@ -12,7 +12,7 @@
  *   rightmost space column is never hidden under the labels.
  */
 
-import { BLOCK_REASON_LABELS, blockAppliesOnDate } from "@/lib/activitySpaceBlocks";
+import { BLOCK_REASON_LABELS, blockAppliesOnDate, isMechinaOnlyBlock } from "@/lib/activitySpaceBlocks";
 import AdminSpaceStatusControl from "@/components/mechina/AdminSpaceStatusControl";
 
 const HOUR_START   = 6;
@@ -216,7 +216,7 @@ export default function MechinaSpaceAvailability({
                 {space.capacity && <p className="text-[10px] text-slate-400">{space.capacity} איש</p>}
                 {!isAdmin && <p className="text-[10px] text-muted-foreground">בקשות מכינה — {space.mechina_requests_effective_enabled === true ? 'פעיל' : 'חסום'}</p>}
                 {canManageAvailability && (() => {
-                  const applicableBlocks = blocks.filter(block => block.activity_space_id === space.id && blockAppliesOnDate(block, selectedDate));
+                  const applicableBlocks = blocks.filter(block => isMechinaOnlyBlock(block) && block.activity_space_id === space.id && blockAppliesOnDate(block, selectedDate));
                   return <AdminSpaceStatusControl
                     space={space}
                     active={applicableBlocks.length === 0}

@@ -7,6 +7,13 @@ export const BLOCK_REASON_LABELS = {
   OTHER: "אחר",
 };
 
+// Mirrors the server scope rule so legacy closures display in the same places they apply.
+export function isMechinaOnlyBlock(block) {
+  if (block?.scope === 'MECHINA_ONLY' || block?.scope === 'GLOBAL') return block.scope === 'MECHINA_ONLY';
+  return block?.reason_type === 'TEMPORARILY_CLOSED' && !block.created_from_maintenance_issue_id
+    && block.reason_notes === 'הושבת ממסך בקשות מרחבים';
+}
+
 export function timesOverlap(startA, endA, startB, endB) {
   return startA < endB && startB < endA;
 }
@@ -48,7 +55,7 @@ export function isBlockVisibleInDashboardAlert(block, referenceDateTime = new Da
   const end = parseBlockEndDateTime(block);
   const alertEnd = alertEndDateTime || new Date(referenceDateTime);
   if (!alertEndDateTime) alertEnd.setDate(alertEnd.getDate() + 14);
-  if (block?.status !== "ACTIVE" || !start || start > alertEnd) return false;
+  if (isMechinaOnlyBlock(block) || block?.status !== "ACTIVE" || !start || start > alertEnd) return false;
   return isOpenEndedBlock(block) || (!!end && end >= referenceDateTime);
 }
 
@@ -61,10 +68,10 @@ export function blockAppliesOnDate(block, date) {
   return isBlockVisibleOnCalendarDate(block, date);
 }
 
-export function findBlockingSpace(blocks, spaceId, date, startTime, endTime) {
+export function findBlockingSpace(blocks, spaceId, date, startTime, endTime, isMechina = false) {
   if (!spaceId || !date || !startTime || !endTime) return null;
   return blocks.find(block =>
-    block.activity_space_id === spaceId &&
+    (isMechina || !isMechinaOnlyBlock(block)) && block.activity_space_id === spaceId &&
     doesBlockOverlapReservation(block, date, startTime, endTime)
   ) || null;
 }

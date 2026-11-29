@@ -76,9 +76,10 @@ export async function myMonth(db, caller, month, now = new Date()) {
 
 export async function recordAudit(db, caller, recordId, now = new Date()) {
   if (!isId(recordId)) return bad(400, 'חסר מזהה רשומה');
-  const rec = await db.AttendanceRecord.get(recordId).catch((e) => (e?.status === 404 ? null : Promise.reject(e)));
+  if (!caller.access.isManager && !caller.profile?.id) return bad(403, 'אין הרשאה');
+  const rec = caller.access.isManager ? await db.AttendanceRecord.get(recordId).catch(e => e?.status === 404 ? null : Promise.reject(e))
+    : (await db.AttendanceRecord.filter({ id: recordId, worker_profile_id: caller.profile.id }, 'created_date', 1))[0];
   if (!rec) return bad(404, 'הרשומה לא נמצאה');
-  if (!caller.access.isManager && rec.worker_profile_id !== caller.profile?.id) return bad(403, 'אין הרשאה');
   const [rows, reqTarget, reqCreated] = await Promise.all([
     db.AttendanceCorrection.filter({ attendance_record_id: rec.id }, 'corrected_at', 200),
     db.AttendanceCorrectionRequest.filter({ attendance_record_id: rec.id }, 'requested_at', 100),

@@ -18,7 +18,10 @@ export default function RouteGuard({ children }) {
   const { pathname } = useLocation();
   // Worker self-service pages: open to any active linked worker; the server re-checks identity on every call.
   const isMyShiftsRoute = ["/my-shifts", "/attendance"].some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  const needsWorkerCheck = isMyShiftsRoute && !!role && !canAccessRoute(role, pathname, internalUser?.email);
+  const personalAttendanceOnly = internalUser?.personal_attendance_only === true;
+  const attendanceRoute = pathname === '/attendance' || pathname.startsWith('/attendance/');
+  const cleaningPayrollRoute = /^\/cleaning-(hours|report)(?:\/|$)/.test(pathname);
+  const needsWorkerCheck = isMyShiftsRoute && !!role && ((personalAttendanceOnly && attendanceRoute) || !canAccessRoute(role, pathname, internalUser?.email));
   const { isActiveWorker, isLoading: loadingWorker } = useMyWorkerProfile(needsWorkerCheck);
 
   // 1. Still loading auth or role
@@ -129,7 +132,7 @@ export default function RouteGuard({ children }) {
     return <div className="min-h-screen bg-background flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-muted-foreground" /></div>;
   }
   if (needsWorkerCheck && isActiveWorker) return children;
-  if (!canAccessRoute(role, pathname, internalUser?.email)) {
+  if ((personalAttendanceOnly && (attendanceRoute || cleaningPayrollRoute)) || !canAccessRoute(role, pathname, internalUser?.email)) {
     if (landing) return <Navigate to={landing} replace />;
     return (
       <div className="min-h-screen bg-background flex items-center justify-center" dir="rtl">

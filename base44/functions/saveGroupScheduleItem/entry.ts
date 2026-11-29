@@ -344,7 +344,8 @@ export default async function(req) {
     // ── Conflict check helper ─────────────────────────────────────────────────
     // excludeItemId: the item being edited (don't conflict with itself)
     // excludeSharedActivityId: items in same shared activity don't conflict with each other
-    const checkConflict = async (spaceId, excludeItemId, excludeSharedActivityId) => {
+    const bookingGroupIds = [group_id, ...(Array.isArray(extra_group_ids) ? extra_group_ids : [])];
+    const checkConflict = async (spaceId, excludeItemId, excludeSharedActivityId, groupIds = bookingGroupIds) => {
       if (!spaceId || status === 'CANCELLED') return null;
       const spaces = await base44.asServiceRole.entities.ActivitySpace.filter({ id: spaceId });
       const space = spaces[0];
@@ -357,6 +358,7 @@ export default async function(req) {
         endTime: end_time,
         excludeGroupItemId: excludeItemId,
         excludeSharedActivityId,
+        groupIds,
       });
       if (!conflict) return null;
       const details = conflict.conflicting_title ? ` — ${conflict.conflicting_title} (${conflict.start_time || ''}–${conflict.end_time || ''})` : '';
@@ -564,15 +566,13 @@ export default async function(req) {
       }
 
       if (edit_scope === 'all' && currentSharedId) {
-        // Conflict check — exclude own shared_activity_id so linked items don't block each other
-        const conflictErr = await checkConflict(resolvedSpaceId, null, currentSharedId);
-        if (conflictErr) return Response.json({ success: false, error: conflictErr }, { status: 409 });
-
-        // Get all linked items
+        // Exclude this shared reservation, but account for every group participating in it.
         const allLinked = await base44.asServiceRole.entities.GroupScheduleItem.filter({
           shared_activity_id: currentSharedId,
           status: 'ACTIVE',
         });
+        const conflictErr = await checkConflict(resolvedSpaceId, null, currentSharedId, allLinked.map(item => item.group_id));
+        if (conflictErr) return Response.json({ success: false, error: conflictErr }, { status: 409 });
         const linkedGroups = await fetchGroupsByIds(base44, [...new Set(allLinked.map(item => item.group_id))]);
         for (const linkedGroup of linkedGroups) {
           const linkedDateValidation = await validateDatedOperationalDate(base44, linkedGroup, date);
@@ -646,6 +646,7 @@ export default async function(req) {
           endTime: end_time,
           excludeGroupItemId: result.id,
           excludeSharedActivityId: effectiveSharedId,
+          groupIds: bookingGroupIds,
         });
         if (postConflict) {
           await base44.asServiceRole.entities.GroupScheduleItem.update(result.id, { status: 'CANCELLED' });

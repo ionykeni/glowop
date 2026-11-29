@@ -1,6 +1,7 @@
 // Read-only display model for the visual common-spaces calendar.
 // Pure function: receives raw records, returns only display-safe fields.
 import { isGroupOperationallyEnabled } from './groupOperationalIsolation.js';
+import { blockAppliesToAudience } from './activityBlockScope.js';
 
 const BLOCK_REASON_LABELS = { PAINTING: 'צביעה', MAINTENANCE: 'תחזוקה', REPAIR: 'תיקון', SPECIAL_CLEANING: 'ניקיון מיוחד', TEMPORARILY_CLOSED: 'סגור זמנית', OTHER: 'חסימה' };
 const SPACE_STATUS_LABELS = { BROKEN: 'תקול', MAINTENANCE: 'בתחזוקה', CLOSED: 'סגור' };
@@ -79,7 +80,7 @@ export function buildSpaceCalendar({ spaces = [], scheduleItems = [], groups = [
   }
 
   const presentBlocks = blocks
-    .filter(b => b.status === 'ACTIVE' && spaceIds.has(b.activity_space_id) && b.start_date && b.start_date <= end && (b.is_open_ended || (b.end_date && b.end_date >= start)))
+    .filter(b => blockAppliesToAudience(b) && b.status === 'ACTIVE' && spaceIds.has(b.activity_space_id) && b.start_date && b.start_date <= end && (b.is_open_ended || (b.end_date && b.end_date >= start)))
     .map(b => ({ id: b.id, space_id: b.activity_space_id, start_date: b.start_date, start_time: b.start_time || '00:00', end_date: b.is_open_ended ? null : b.end_date, end_time: b.is_open_ended ? null : (b.end_time || '23:59'), is_open_ended: !!b.is_open_ended, reason_label: BLOCK_REASON_LABELS[b.reason_type] || 'חסימה' }));
 
   return {

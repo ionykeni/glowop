@@ -189,7 +189,7 @@ export default function AppNav() {
   const [searchOpen, setSearchOpen] = useState(false);
   const { role, internalUser } = useRoleContext();
   const { user, isAuthenticated } = useAuth();
-  const notificationIdentity = role && isAuthenticated ? user?.id : null;
+  const personalAttendanceOnly = internalUser?.personal_attendance_only === true;
   const canUseGlobalSearch = role !== "OPERATIONS";
   const alertCounts = useAlertCounts();
   const pendingWorkRequests = usePendingWorkScheduleRequests(role);
@@ -214,7 +214,9 @@ export default function AppNav() {
   };
 
   const { isActiveWorker } = useMyWorkerProfile(!!role);
-  const baseKeys = role ? [...(ROLE_NAV_LINKS[role] || []), ...getUserExtraRoutes(internalUser?.email)] : [];
+  const notificationIdentity = role && isAuthenticated && (!personalAttendanceOnly || isActiveWorker) ? user?.id : null;
+  const baseKeys = role ? [...(ROLE_NAV_LINKS[role] || []), ...getUserExtraRoutes(internalUser?.email)]
+    .filter(key => !personalAttendanceOnly || !['attendance', 'cleaning-hours'].includes(key)) : [];
   const workerKeys = isActiveWorker ? ["my-shifts", ...(role !== "MECHINA_USER" ? ["attendance"] : [])] : [];
   const allowedKeys = [...new Set([...baseKeys, ...workerKeys])];
   const showLogisticsAssistant = isLogisticsManager(internalUser?.email);
@@ -223,7 +225,7 @@ export default function AppNav() {
   const isAdminRole = ADMIN_ROLES_SET.has(role);
 
   // Attendance attention for managers only: pending correction requests (server-checked; 403 for anyone else).
-  const isAttendanceManager = (role === "SUPER_ADMIN" || role === "ADMIN") && allowedKeys.includes("attendance");
+  const isAttendanceManager = !personalAttendanceOnly && (role === "SUPER_ADMIN" || role === "ADMIN") && allowedKeys.includes("attendance");
   const { data: attendanceQueue } = useManagerRequests({ enabled: isAttendanceManager, retry: false, staleTime: 60_000 });
   const attendancePending = isAttendanceManager ? attendanceQueue?.pending?.length || 0 : 0;
 

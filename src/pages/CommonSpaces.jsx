@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { sortActivitySpaces } from "@/lib/activitySpaceUtils";
 import { useRoleContext } from "@/lib/RoleContext";
-import { isBlockVisibleOnCalendarDate } from "@/lib/activitySpaceBlocks";
+import { isBlockVisibleOnCalendarDate, isMechinaOnlyBlock } from "@/lib/activitySpaceBlocks";
 import { isGroupOperationallyEnabled } from "@/lib/groupOperationalIsolation";
 
 import SpaceOverviewCard from "../components/spaces/SpaceOverviewCard.jsx";
@@ -138,7 +138,7 @@ export default function CommonSpaces() {
 
   // ── Handlers ─────────────────────────────────────────────────────────────
   const blocksForSelectedDay = useMemo(
-    () => spaceBlocks.filter(block => isBlockVisibleOnCalendarDate(block, selectedDate)),
+    () => spaceBlocks.filter(block => !isMechinaOnlyBlock(block) && isBlockVisibleOnCalendarDate(block, selectedDate)),
     [spaceBlocks, selectedDate]
   );
 
@@ -313,7 +313,7 @@ export default function CommonSpaces() {
               <SpaceWeeklyGrid
                 spaces={activitySpaces}
                 allItems={allSpaceItems}
-                blocks={spaceBlocks}
+                blocks={spaceBlocks.filter(block => !isMechinaOnlyBlock(block))}
                 pivot={weekPivot}
                 onSelectDay={handleWeeklyDayClick}
                 onSelectStandalone={selectStandalone}

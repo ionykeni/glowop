@@ -130,9 +130,27 @@
   ],
   "rls": {
     "read": {
-      "user_condition": {
-        "role": "admin"
-      }
+      "$and": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "$nor": [
+            {
+              "user_condition": {
+                "id": "6a12c69c2cea4fd6f4d2c155"
+              }
+            },
+            {
+              "user_condition": {
+                "email": "vered@keren-hador.com"
+              }
+            }
+          ]
+        }
+      ]
     },
     "create": {
       "user_condition": {

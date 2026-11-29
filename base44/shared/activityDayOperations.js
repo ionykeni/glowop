@@ -56,7 +56,7 @@ async function perform(base44, db, exec, op, user, today, { direction = 'forward
       const space = await db.ActivitySpace.get(target.space_id);
       const names = await groupNames(db, target.group_ids, stations);
       stations[idx] = await syncStation(db, exec, stations[idx], target, { space, names });
-      const c = await checkActivitySpaceConflict(base44, { spaceId: target.space_id, date: exec.date, startTime: target.start_time, endTime: target.end_time, excludeSharedActivityId: stations[idx].shared_activity_id });
+      const c = await checkActivitySpaceConflict(base44, { spaceId: target.space_id, date: exec.date, startTime: target.start_time, endTime: target.end_time, excludeSharedActivityId: stations[idx].shared_activity_id, groupIds: target.group_ids });
       if (c) postConflict = `${c.message}${c.conflicting_title ? ` — ${c.conflicting_title}` : ''}`;
     } else {
       const ids = op.type === 'CANCEL_DAY' ? op.station_ids : [op.station_id];

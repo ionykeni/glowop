@@ -5,6 +5,7 @@
  */
 import { useState, useMemo } from "react";
 import { base44 } from "@/api/base44Client";
+import { invokeWorkforce } from "@/lib/workforceApi";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useRoleContext } from "@/lib/RoleContext";
@@ -46,7 +47,7 @@ export default function CleaningReport() {
 
   const { data: shifts = [] } = useQuery({
     queryKey: ["cleaningWorkShifts"],
-    queryFn: () => base44.entities.CleaningWorkShift.list("-date", 500),
+    queryFn: async () => (await invokeWorkforce('cleaningHoursAccess', { action: 'list' })).shifts,
   });
   const { data: holidays = [] } = useQuery({
     queryKey: ["housekeepingHolidays"],

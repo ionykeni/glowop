@@ -102,9 +102,27 @@
   ],
   "rls": {
     "read": {
-      "user_condition": {
-        "collaborator_role": "editor"
-      }
+      "$and": [
+        {
+          "user_condition": {
+            "collaborator_role": "editor"
+          }
+        },
+        {
+          "$nor": [
+            {
+              "user_condition": {
+                "id": "6a12c69c2cea4fd6f4d2c155"
+              }
+            },
+            {
+              "user_condition": {
+                "email": "vered@keren-hador.com"
+              }
+            }
+          ]
+        }
+      ]
     },
     "create": {
       "user_condition": {

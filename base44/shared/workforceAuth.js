@@ -12,7 +12,7 @@ export async function resolveCaller(base44) {
   const { user, conflict } = pickActiveInternalUser(users, authUser.email);
   if (conflict) return { error: json({ error: 'זהות המשתמש אינה חד-משמעית. פנה למנהל המערכת.' }, 403) };
   if (!user) return { error: json({ error: 'Forbidden' }, 403) };
-  return { email: normalizeEmail(authUser.email), internalUser: user, role: user.role, users };
+  return { authUser, email: normalizeEmail(authUser.email), internalUser: user, role: user.role, users };
 }
 
 export function requireRole(caller, roles) {

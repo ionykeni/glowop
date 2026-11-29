@@ -1,5 +1,5 @@
-import { MANAGER_ROLES } from './attendancePolicy.js';
-import { requireRole, resolveCaller } from './workforceAuth.js';
+import { canManageAttendance } from './attendanceAuth.js';
+import { resolveCaller } from './workforceAuth.js';
 import { iso, payrollRange } from './payrollHoursCalendar.js';
 import { buildPayrollHoursReport } from './payrollHoursReport.js';
 
@@ -24,7 +24,7 @@ export async function servePayrollHours(base44, req, now = new Date()) {
   if (!req.headers.get('Authorization')) return Response.json({ error: 'נדרשת התחברות' }, { status: 401 });
   const caller = await resolveCaller(base44);
   if (caller.error) return caller.error;
-  if (requireRole(caller, MANAGER_ROLES)) return Response.json({ error: 'דוח שעות לשכר זמין למנהלים בלבד' }, { status: 403 });
+  if (!canManageAttendance(caller)) return Response.json({ error: 'דוח שעות לשכר זמין למנהלים בלבד' }, { status: 403 });
   const body = await req.json().catch(() => null);
   const db = base44.asServiceRole.entities;
   try {

@@ -24,9 +24,10 @@ export default async function(req) {
 
     if (DECISIONS.includes(body.action)) {
       if (!isId(body.correction_request_id)) return json({ error: 'מזהה בקשת תיקון לא תקין' }, 400);
-      const r = await getOr404(db.AttendanceCorrectionRequest, body.correction_request_id);
-      if (!r) return json({ error: 'הבקשה לא נמצאה' }, 404);
       if (body.action !== 'cancel_request' && !caller.access.isManager) return json({ error: 'רק מנהל יכול לאשר או לדחות בקשות' }, 403);
+      const r = caller.access.isManager ? await getOr404(db.AttendanceCorrectionRequest, body.correction_request_id)
+        : (await db.AttendanceCorrectionRequest.filter({ id: body.correction_request_id, worker_profile_id: caller.profile.id }, 'created_date', 1))[0];
+      if (!r) return json({ error: 'הבקשה לא נמצאה' }, 404);
       const args = { id: r.id, decisionKey: body.request_id, note: body.note || '', now };
       const fn = { cancel_request: cancelRequest, approve_request: approveRequest, reject_request: rejectRequest }[body.action];
       return pmResult(await withLeaseLock(db, 'AttendanceLock', attendanceLockKey(r.worker_profile_id), () => fn(db, caller, args)));
@@ -35,7 +36,8 @@ export default async function(req) {
     let workerId, worker = null;
     if (body.record_id !== undefined && body.record_id !== null && body.record_id !== '') {
       if (!isId(body.record_id)) return json({ error: 'מזהה רשומה לא תקין' }, 400);
-      const rec = await getOr404(db.AttendanceRecord, body.record_id);
+      const rec = caller.access.isManager ? await getOr404(db.AttendanceRecord, body.record_id)
+        : (await db.AttendanceRecord.filter({ id: body.record_id, worker_profile_id: caller.profile.id }, 'created_date', 1))[0];
       if (!rec) return json({ error: 'הרשומה לא נמצאה' }, 404);
       workerId = rec.worker_profile_id;
     } else if (body.action === 'save') {

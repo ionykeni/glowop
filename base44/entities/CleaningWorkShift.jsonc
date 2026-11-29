@@ -59,7 +59,12 @@
     "shift_type",
     "workers_count",
     "start_time",
-    "end_time",
     "status"
-  ]
+  ],
+  "rls": {
+    "read": false,
+    "create": false,
+    "update": false,
+    "delete": false
+  }
 }

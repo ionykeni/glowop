@@ -1,3 +1,5 @@
+import { activityBlockScope, assignedMechinaGroups, GLOBAL_BLOCK } from './activityBlockScope.js';
+
 export const ACTIVITY_BUFFER_MINUTES = 0;
 
 export function timeToMinutes(value) {
@@ -25,7 +27,7 @@ function blockOverlaps(block, date, startTime, endTime) {
 }
 
 export async function checkActivitySpaceConflict(base44, input) {
-  const { spaceId, date, startTime, endTime, excludeGroupItemId, excludeSharedActivityId, excludeStandaloneReservationId } = input;
+  const { spaceId, date, startTime, endTime, excludeGroupItemId, excludeSharedActivityId, excludeStandaloneReservationId, isMechina = false, groupIds = [] } = input;
   let space = null;
   try { space = await base44.asServiceRole.entities.ActivitySpace.get(spaceId); } catch { /* handled below */ }
   if (!space || space.is_bookable === false || (space.working_status && space.working_status !== 'WORKING')) {
@@ -39,8 +41,10 @@ export async function checkActivitySpaceConflict(base44, input) {
     base44.asServiceRole.entities.StandaloneActivitySpaceAssignment.filter({ activity_space_id: spaceId }),
   ]);
 
-  const block = blocks.find((item) => blockOverlaps(item, date, startTime, endTime));
-  if (block) return { error: 'SPACE_CONFLICT', space_id: spaceId, space_name: space.name, conflicting_source_type: 'ACTIVITY_SPACE_BLOCK', conflicting_source_id: block.id, conflicting_title: block.reason_notes || 'חסימת מרחב', start_time: block.start_time, end_time: block.is_open_ended ? null : block.end_time, message: 'המרחב כבר תפוס בשעה שנבחרה' };
+  const overlappingBlocks = blocks.filter(item => blockOverlaps(item, date, startTime, endTime));
+  let block = overlappingBlocks.find(item => activityBlockScope(item) === GLOBAL_BLOCK);
+  if (!block && overlappingBlocks.length && (isMechina || (await assignedMechinaGroups(base44.asServiceRole.entities, groupIds)).size)) block = overlappingBlocks[0];
+  if (block) return { error: 'SPACE_CONFLICT', space_id: spaceId, space_name: space.name, conflicting_source_type: 'ACTIVITY_SPACE_BLOCK', conflicting_source_id: block.id, conflicting_title: block.reason_notes || 'חסימת מרחב', start_time: block.start_time, end_time: block.is_open_ended ? null : block.end_time, message: 'המרחב כבר תפוס בשעה שנבחרה', ...(isMechina ? { block: { space_name: space.name, reason_type: block.reason_type, start_date: block.start_date, end_date: block.end_date, start_time: block.start_time, end_time: block.end_time, is_open_ended: !!block.is_open_ended, notes: block.reason_notes || '' } } : {}) };
 
   const groupConflict = rawGroupItems.find((item) => {
     if (excludeGroupItemId && item.id === excludeGroupItemId) return false;

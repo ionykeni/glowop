@@ -31,6 +31,14 @@
       "default": false,
       "description": "True when the space remains blocked until manually released"
     },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "GLOBAL",
+        "MECHINA_ONLY"
+      ],
+      "description": "Audience for new bookings. Legacy rows retain their original screen-based scope."
+    },
     "reason_type": {
       "type": "string",
       "enum": [

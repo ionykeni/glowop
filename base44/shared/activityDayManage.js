@@ -104,7 +104,7 @@ export async function validateEdit(base44, db, exec, station, live, target) {
   }
 
   // Physical space: same engine as Phase B, excluding only this station's own shared activity.
-  const planStation = { station_id: station.station_id, title: target.title, start_time: target.start_time, end_time: target.end_time, space_id: target.space_id, groups: [], ...(station.logistics || {}) };
+  const planStation = { station_id: station.station_id, title: target.title, start_time: target.start_time, end_time: target.end_time, space_id: target.space_id, groups: target.group_ids.map(group_id => ({ group_id })), ...(station.logistics || {}) };
   const [res] = await buildPreview(db, exec.date, [planStation], byId, new Set([station.shared_activity_id]));
   for (const issue of res.issues) {
     if (issue.code === 'NO_GROUPS') continue;
@@ -112,7 +112,7 @@ export async function validateEdit(base44, db, exec, station, live, target) {
     else if (HARD_STATUSES.has(issue.status)) blockers.push(issue.message);
   }
   const conflict = await checkActivitySpaceConflict(base44, {
-    spaceId: target.space_id, date: exec.date, startTime: target.start_time, endTime: target.end_time, excludeSharedActivityId: station.shared_activity_id,
+    spaceId: target.space_id, date: exec.date, startTime: target.start_time, endTime: target.end_time, excludeSharedActivityId: station.shared_activity_id, groupIds: target.group_ids,
   });
   if (conflict) blockers.push(`${conflict.message}${conflict.conflicting_title ? ` — ${conflict.conflicting_title} (${conflict.start_time || ''}–${conflict.end_time || ''})` : ''}`);
   const names = Object.fromEntries(dayGroups.map(g => [g.id, g.group_name]));

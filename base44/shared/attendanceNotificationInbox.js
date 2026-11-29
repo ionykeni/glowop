@@ -4,9 +4,11 @@ const bad = (status, error) => ({ status, error });
 const card = ({ id, title, body, subject_name, event_type, link, status, created_at }) => ({ id, title, body, subject_name, event_type, link, status, created_at });
 const folderQuery = (folder) => folder === 'archived' ? { status: 'archived' } : { folder, status: { $in: ['read', 'unread'] } };
 
-export async function attendanceNotificationInbox(entity, userId, input, now = new Date().toISOString()) {
+export async function attendanceNotificationInbox(entity, userId, input, now = new Date().toISOString(), personalWorkerId) {
   if (!userId) return bad(401, 'Unauthorized');
-  const owner = { recipient_user_id: userId };
+  const owner = { recipient_user_id: userId, ...(personalWorkerId ? {
+    worker_id: personalWorkerId, event_type: { $in: ['MISSED_CLOCK_IN', 'ACTIVE_AFTER_SHIFT_END', 'NIGHT_ON_CALL_21'] },
+  } : {}) };
   const { action, folder, cursor, id } = input || {};
   if (action === 'summary') {
     const { rows } = await entity.aggregate({ query: owner, groupBy: ['folder', 'status'] });

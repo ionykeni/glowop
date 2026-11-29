@@ -6,6 +6,7 @@ import CleaningShiftForm from "./CleaningShiftForm";
 import PremiumBadges from "./PremiumBadges";
 import { calculateCleaningPayrollBreakdown } from "@/lib/cleaningPayrollCalculator";
 import { base44 } from "@/api/base44Client";
+import { invokeWorkforce } from "@/lib/workforceApi";
 
 const SHIFT_LABELS = { MORNING: "בוקר", EVENING: "ערב", OTHER: "אחר" };
 
@@ -105,10 +106,10 @@ export default function CleaningShiftRow({ shift, canEdit, onRefresh }) {
 
   const handleCancel = async () => {
     setCancelling(true);
-    await base44.entities.CleaningWorkShift.update(shift.id, {
+    await invokeWorkforce('cleaningHoursAccess', { action: 'update', id: shift.id, shift: {
       status: "CANCELLED",
       notes: (shift.notes ? shift.notes + "\n" : "") + "בוטל ידנית",
-    });
+    } });
     onRefresh();
     setCancelling(false);
   };
@@ -121,13 +122,13 @@ export default function CleaningShiftRow({ shift, canEdit, onRefresh }) {
       updatedData.minutes_per_worker = null;
       updatedData.total_worker_minutes = null;
     }
-    await base44.entities.CleaningWorkShift.update(shift.id, updatedData);
+    await invokeWorkforce('cleaningHoursAccess', { action: 'update', id: shift.id, shift: updatedData });
     setEditing(false);
     onRefresh();
   };
 
   const handleEndShift = async (data) => {
-    await base44.entities.CleaningWorkShift.update(shift.id, data);
+    await invokeWorkforce('cleaningHoursAccess', { action: 'update', id: shift.id, shift: data });
     setEndingShift(false);
     onRefresh();
   };

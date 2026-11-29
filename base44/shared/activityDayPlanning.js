@@ -7,6 +7,7 @@
 // - No participant-count or space-capacity validation; a group may join any number of parallel stations.
 // - Physical space conflicts (bookings, blocks, closed spaces, competing stations) are still detected.
 import { isValidDateString, validateStayPeriods } from './groupStayPeriods.js';
+import { blockAppliesToAudience } from './activityBlockScope.js';
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const isTime = (t) => TIME_PATTERN.test(String(t || ''));
@@ -98,8 +99,9 @@ export function evaluateStationSpace(station, ctx) {
     issues.push({ status: 'UNAVAILABLE', code: 'SPACE_UNAVAILABLE', message: 'המרחב אינו פעיל או אינו זמין להזמנה' });
   }
   const sm = toMinutes(s), em = toMinutes(e);
+  const isMechina = station.groups?.some(g => ctx.mechinaGroups?.has(g.group_id));
   for (const b of ctx.blocks) {
-    if (b.activity_space_id === space.id && b.status === 'ACTIVE' && blockOverlaps(b, ctx.date, s, e)) {
+    if (blockAppliesToAudience(b, isMechina) && b.activity_space_id === space.id && b.status === 'ACTIVE' && blockOverlaps(b, ctx.date, s, e)) {
       issues.push({ status: 'UNAVAILABLE', code: 'SPACE_BLOCK', message: `המרחב חסום${b.is_open_ended ? ' עד שחרור' : ''}${b.reason_notes ? `: ${b.reason_notes}` : ''}` });
     }
   }

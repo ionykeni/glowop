@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.38';
+import { activityBlockScope, assignedMechinaGroups, MECHINA_ONLY, GLOBAL_BLOCK } from '../../shared/activityBlockScope.js';
 
 const MANAGE_ROLES = new Set(['SUPER_ADMIN', 'ADMIN']);
 const VIEW_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'OPERATIONS', 'MAINTENANCE']);
@@ -26,7 +27,12 @@ async function findConflicts(base44, input) {
   ]);
   const conflictEndDate = input.is_open_ended ? '9999-12-31' : input.end_date;
   const activeRequests = requests.filter(r => ['PENDING', 'APPROVED', 'CHANGE_REQUESTED', 'CANCELLATION_REQUESTED'].includes(r.status));
-  const matchingItems = items.filter(i => i.date >= input.start_date && i.date <= conflictEndDate && reservationOverlapsBlock(input, i.date, i.start_time, i.end_time));
+  let matchingItems = items.filter(i => i.date >= input.start_date && i.date <= conflictEndDate && reservationOverlapsBlock(input, i.date, i.start_time, i.end_time));
+  if (activityBlockScope(input) === MECHINA_ONLY) {
+    const mechinaGroups = await assignedMechinaGroups(base44.asServiceRole.entities, matchingItems.map(i => i.group_id));
+    const bookedIds = new Set(activeRequests.map(r => r.approved_schedule_item_id).filter(Boolean));
+    matchingItems = matchingItems.filter(i => mechinaGroups.has(i.group_id) || bookedIds.has(i.id));
+  }
   const matchingRequests = activeRequests.filter(r => r.date >= input.start_date && r.date <= conflictEndDate && reservationOverlapsBlock(input, r.date, r.start_time, r.end_time));
   const groupIds = [...new Set(matchingItems.map(i => i.group_id))];
   const groups = await Promise.all(groupIds.map(id => base44.asServiceRole.entities.Group.get(id).catch(() => null)));
@@ -55,6 +61,9 @@ Deno.serve(async (req) => {
     if (action === 'cancel') {
       const existing = await base44.asServiceRole.entities.ActivitySpaceBlock.get(body.id);
       if (!existing) return Response.json({ success: false, error: 'החסימה לא נמצאה' }, { status: 404 });
+      if (body.scope === MECHINA_ONLY && activityBlockScope(existing) !== MECHINA_ONLY) {
+        return Response.json({ success: false, error: 'חסימה כללית מנוהלת ממסך המרחבים הכללי' }, { status: 409 });
+      }
       const resolvedAt = new Date().toISOString();
       const block = await base44.asServiceRole.entities.ActivitySpaceBlock.update(body.id, {
         status: 'CANCELLED', cancelled_by: user.email, cancelled_at: resolvedAt,
@@ -70,7 +79,9 @@ Deno.serve(async (req) => {
     if (!isOpenEnded && `${input.start_date}T${input.start_time}` >= `${input.end_date}T${input.end_time}`) return Response.json({ success: false, error: 'טווח התאריכים או השעות אינו תקין' }, { status: 400 });
     const space = await base44.asServiceRole.entities.ActivitySpace.get(input.activity_space_id).catch(() => null);
     if (!space) return Response.json({ success: false, error: 'המרחב לא נמצא' }, { status: 404 });
-    const payload = { activity_space_id: space.id, activity_space_name: space.name, start_date: input.start_date, end_date: isOpenEnded ? null : input.end_date, start_time: input.start_time, end_time: isOpenEnded ? null : input.end_time, is_open_ended: isOpenEnded, reason_type: input.reason_type, reason_notes: input.reason_notes || '', status: 'ACTIVE', created_from_maintenance_issue_id: input.created_from_maintenance_issue_id || null };
+    const existing = body.id ? await base44.asServiceRole.entities.ActivitySpaceBlock.get(body.id) : null;
+    const scope = existing ? activityBlockScope(existing) : input.scope === MECHINA_ONLY && !input.created_from_maintenance_issue_id ? MECHINA_ONLY : GLOBAL_BLOCK;
+    const payload = { activity_space_id: space.id, activity_space_name: space.name, start_date: input.start_date, end_date: isOpenEnded ? null : input.end_date, start_time: input.start_time, end_time: isOpenEnded ? null : input.end_time, is_open_ended: isOpenEnded, reason_type: input.reason_type, reason_notes: input.reason_notes || '', status: 'ACTIVE', created_from_maintenance_issue_id: existing?.created_from_maintenance_issue_id || input.created_from_maintenance_issue_id || null, scope };
     const conflicts = await findConflicts(base44, payload);
     if (action === 'preview') return Response.json({ success: true, conflicts });
     if (conflicts.length > 0 && !body.confirm_conflicts) return Response.json({ success: false, needs_confirmation: true, error: 'קיימות פעילויות קיימות בטווח החסימה', conflicts }, { status: 409 });
