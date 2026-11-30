@@ -12,6 +12,7 @@ import PeriodNav from "./PeriodNav";
 import { WorkerSelect } from "./ManagerFilters";
 import PayrollWorker from "./PayrollWorker";
 import PayrollSummary from "./PayrollSummary";
+import ConfidentialPayroll from "./ConfidentialPayroll";
 import { PAYROLL_METHOD, PAYROLL_NOTICE, stamp } from "./payrollPresentation";
 import { printPayrollHours } from "./printPayrollHours";
 
@@ -51,6 +52,7 @@ export default function PayrollHoursReport() {
       {query.isError && <div role="alert" className="att-card flex flex-wrap items-center justify-between gap-2 p-4 text-sm"><p>{query.error.message}</p><Button variant="outline" size="sm" onClick={() => query.refetch()}>נסו שוב</Button></div>}
       {report && !report.workers.length && <p className="att-card p-6 text-center text-sm text-muted-foreground">אין עובדים להצגה בחודש זה.</p>}
       {report && !workerId && report.workers.length > 0 && <PayrollSummary summary={report.team} title="סיכום חודשי לכל העובדים" team />}
+      <ConfidentialPayroll />
       {report && report.workers.map((worker) => <PayrollWorker key={worker.id} worker={worker} month={label} />)}
     </section>
   );

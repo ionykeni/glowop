@@ -117,26 +117,56 @@ test('monthly overtime needs a configured divisor (never a hardcoded 182)', () =
   assert.ok(Math.abs(p.premium_pay - (2 * 50 * 1.25 + 1 * 50 * 1.5)) < 1e-9);
 });
 
-test('konan: only manager-designated duties count; ordinary night work earns no allowance', () => {
+const duty = (date, extra = {}) => ({ date, shift_id: `s-${date}`, excluded: false, ...extra });
+const withDuties = (w, duties) => Object.assign(w, { konan_duties: duties });
+
+test('konan comes only from the published schedule: attendance flags and night clocking add nothing', () => {
   const base = { compensation_type: 'HOURLY', hourly_wage: 40, night_shift_allowance: 250 };
-  const plain = pay(worker([rec('n', '2026-11-10', '20:00', '06:00')]), [emp('e1', base)]);
-  assert.equal(plain.night_shifts, 0);
-  assert.equal(plain.night_allowance, 0);
-  const one = pay(worker([rec('n', '2026-11-10', '20:00', '06:00', { konan_duty: true }), rec('d', '2026-11-11', '09:00', '13:00')]), [emp('e1', base)]);
-  assert.equal(one.night_shifts, 1);
+  const plain = pay(worker([rec('n', '2026-11-10', '20:00', '06:00', { konan_duty: true })]), [emp('e1', base)]);
+  assert.equal(plain.night_allowance, 0, 'an attendance konan flag is not a duty');
+  const one = pay(withDuties(worker([rec('d', '2026-11-11', '09:00', '13:00')]), [duty('2026-11-10')]), [emp('e1', base)]);
+  assert.equal(one.night_shifts, 1, 'a scheduled duty with no attendance still counts');
   assert.equal(one.night_allowance, 250);
 });
 
-test('konan: six duties × 250 = 1,500; several sessions in one duty count once; unverified duty not counted', () => {
+test('konan: six duties × 250 = 1,500; duplicate date once; excluded and out-of-month duties not paid; no rate flagged', () => {
   const base = { compensation_type: 'HOURLY', hourly_wage: 40, night_shift_allowance: 250 };
-  const six = ['02', '04', '06', '09', '12', '15'].map((d) => rec(`k${d}`, `2026-11-${d}`, '21:00', '07:00', { konan_duty: true }));
-  const p = pay(worker([...six, rec('k15b', '2026-11-15', '18:00', '20:00', { konan_duty: true }),
-    rec('pending', '2026-11-20', '21:00', '07:00', { konan_duty: true, status: 'AUTO_CLOSED', needs_review: true })]), [emp('e1', base)]);
+  const six = ['02', '04', '06', '09', '12', '15'].map((d) => duty(`2026-11-${d}`));
+  const w = withDuties(worker([rec('a', '2026-11-15', '18:00', '20:00'), rec('b', '2026-11-15', '21:00', '07:00')]),
+    [...six, duty('2026-11-20', { excluded: true, reason: 'לא בוצעה' }), duty('2026-12-01')]);
+  const p = pay(w, [emp('e1', base)]);
   assert.equal(p.night_shifts, 6);
   assert.equal(p.night_allowance, 1500);
-  const noRate = pay(worker(six), [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40 })]);
+  const noRate = pay(withDuties(worker([]), six), [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40 })]);
   assert.equal(noRate.night_allowance, 0);
   assert.ok(noRate.flags.includes('KONAN_RATE'));
+  const none = pay(withDuties(worker([]), six), []);
+  assert.equal(none.konan_uncovered, 6, 'duties without an arrangement stay visible as unpriced');
+});
+
+test('YOMIT: two sessions on one day = 1; a midnight continuation is not a second day; a separate next-day shift is', () => {
+  const daily = [emp('e1', { compensation_type: 'DAILY', daily_wage: 550, daily_work_definition: 'משמרת' })];
+  const p = pay(worker([rec('a', '2026-11-08', '08:00', '12:00'), rec('b', '2026-11-08', '13:00', '17:00'),
+    rec('c', '2026-11-09', '16:00', '23:59'), rec('d', '2026-11-10', '00:00', '01:30'), rec('e', '2026-11-10', '09:00', '15:00')]), daily);
+  assert.equal(p.daily_shifts, 3);
+  assert.equal(p.base_pay, 3 * 550);
+});
+
+test('operational Shabbat: Friday counts only with work from 14:00, Saturday counts once; supplement flagged vs statutory', () => {
+  const terms = [emp('e1', { compensation_type: 'DAILY', daily_wage: 550, daily_work_definition: 'משמרת', shabbat_supplement: 100 })];
+  const p = pay(worker([rec('f1', '2026-11-13', '07:00', '13:00'), rec('f2', '2026-11-20', '10:00', '18:00'),
+    rec('s1', '2026-11-21', '07:00', '11:00'), rec('s2', '2026-11-21', '12:00', '15:00')]), terms);
+  assert.equal(p.shabbat_shifts, 2, 'Fri 20 (after 14:00) + Sat 21; Fri 13 ended 13:00');
+  assert.equal(p.shabbat_allowance, 200);
+  assert.ok(p.flags.includes('SHABBAT_STATUTORY'));
+});
+
+test('hourly method A: mutually exclusive buckets at full multipliers; no base counted twice', () => {
+  const d = '2026-11-14';
+  const w = worker([rec('s', d, '06:00', '18:00')], { arrangements: [reviewed({ [d]: 480 }, { special_windows: [{ kind: 'weekly_rest', start_at: at('2026-11-13', '17:00'), end_at: at(d, '19:00') }] })] });
+  const p = pay(w, [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40 })]);
+  assert.deepEqual(p.math.map((m) => [m.code, m.qty, m.factor ?? 1]), [['weekly_rest', 8, 1.5], ['weekly_rest_ot175', 2, 1.75], ['weekly_rest_ot200', 2, 2]]);
+  near(p.math.reduce((n, m) => n + m.amount, 0), p.base_pay + p.premium_pay);
 });
 
 test('unverified attendance or missing arrangement keeps results non-final', () => {

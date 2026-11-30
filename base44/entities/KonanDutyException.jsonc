@@ -1,0 +1,89 @@
+{
+  "name": "KonanDutyException",
+  "type": "object",
+  "description": "Audited payroll exception for a published NIGHT_ON_CALL WorkShift that was not actually performed. ACTIVE = the duty is excluded from payroll; REVOKED = exclusion withdrawn (kept for history). Backend-only; written only by the payroll allowlist via manageEmployment.",
+  "properties": {
+    "shift_id": {
+      "type": "string",
+      "description": "FK to WorkShift (row_type NIGHT_ON_CALL)"
+    },
+    "worker_profile_id": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "REVOKED"
+      ],
+      "enumColors": [
+        "yellow",
+        "gray"
+      ],
+      "default": "ACTIVE"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "request_key": {
+      "type": "string",
+      "description": "Client UUID (idempotency)"
+    },
+    "created_by_internal_user_id": {
+      "type": "string"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "created_by_email": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "revoked_at": {
+      "type": "string"
+    },
+    "revoked_by_name": {
+      "type": "string"
+    },
+    "revoke_reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "shift_id",
+    "worker_profile_id",
+    "date",
+    "state",
+    "reason",
+    "created_by_internal_user_id",
+    "created_at"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    }
+  }
+}

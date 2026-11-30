@@ -7,6 +7,7 @@ import { isWorkerId, summarizeCurrent } from './employmentPolicy.js';
 import { readAll, previewChange, applyChange, changeLog, correctionsForMonth } from './employmentChange.js';
 import { loadPayrollData, PayrollScopeError } from './payrollHoursRead.js';
 import { preparePay, teamSubtotals } from './payrollPay.js';
+import { konanException } from './konanExceptions.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 
@@ -44,6 +45,12 @@ export async function serveEmployment(base44, req, now = new Date()) {
       if (error instanceof PayrollScopeError) return json({ error: error.message }, 422);
       throw error;
     }
+  }
+
+  // Published Konan duty marked "not performed" (or restored), with reason and audit trail.
+  if (body?.action === 'konan_exception') {
+    const out = await konanException(db, body, actor, now);
+    return out.error ? json({ error: out.error }, out.status) : json(out);
   }
 
   if (body?.action === 'history') {

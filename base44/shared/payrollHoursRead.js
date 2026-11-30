@@ -5,6 +5,7 @@ import { buildPayrollHoursReport } from './payrollHoursReport.js';
 import { employmentForMonth, configStatus } from './employmentPolicy.js';
 import { addDays } from './workScheduleReport.js';
 import { attachPayrollExportIndicators } from './payrollExportIndicators.js';
+import { scheduledKonanDuties } from './payrollKonan.js';
 import { derivedHoursArrangements, mergeHoursRules } from './payrollHoursRules.js';
 
 // Only non-monetary fields ever leave the confidential employment entity through this report.
@@ -88,6 +89,14 @@ export async function loadPayrollData(db, body, now) {
       row.manager_note = systemNote ? null : audit.note || null;
     }
   }
+  // Konan = published NIGHT_ON_CALL schedule rows (never attendance), minus audited "not performed" exceptions.
+  const shifts = await readRows(db.WorkShift, { ...(workerId ? { worker_id: workerId } : {}), row_type: 'NIGHT_ON_CALL', status: 'PLANNED',
+    date: { $gte: range.first, $lt: range.next } }, 4000);
+  const scheduleIds = [...new Set(shifts.map((s) => s.work_schedule_id).filter(Boolean))];
+  const [schedules, exceptions] = await Promise.all([linkedRows(db.WorkSchedule, scheduleIds),
+    shifts.length ? readRows(db.KonanDutyException, { state: 'ACTIVE', date: { $gte: range.first, $lt: range.next } }, 2000) : []]);
+  const duties = scheduledKonanDuties(shifts, schedules, exceptions, range);
+  for (const w of report.workers) w.konan_duties = duties.get(w.id) || [];
   attachPayrollExportIndicators(report.workers, employmentRows, range);
   return { report: { ...report, month, worker_id: workerId || null, generated_at: now.toISOString(), payroll_ready: false }, range, profiles, employmentRows };
 }

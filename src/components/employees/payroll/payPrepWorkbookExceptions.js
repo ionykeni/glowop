@@ -13,6 +13,7 @@ const PAY = {
   GLOBAL_HOURS_EXCEEDED: 'Actual overtime exceeds hours covered by global component', GLOBAL_DIFFERENCE: 'Overtime value exceeds unreviewed global component',
   DAILY_DEFINITION: 'Paid days counted per verified shift date; confirm the documented work-day definition',
   SHABBAT_UNCONFIRMED: 'Rest-day shifts not yet classified; Shabbat supplement not counted for them',
+  SHABBAT_STATUTORY: 'Contractual Shabbat supplement does not replace statutory weekly-rest pay; review the difference',
   RULE_SETTINGS: 'Missing classification settings in employment terms; base pay only, premiums not calculated', DAILY_OVERTIME: 'Review overtime for daily-paid work', NIGHT_RULE: 'Contractual night rule not reviewed', KONAN_RATE: 'Konan duties marked without a configured Konan rate',
   NIGHT_OVERLAP: 'Overlapping sessions affect night allowance', ARRANGEMENT_REVIEW: 'Employment arrangement not fully reviewed',
   PREMIUM_UNKNOWN: 'Hours with no verified premium calculation', NOT_VERIFIED: 'Unverified attendance or open correction', UNRESOLVED_HOURS: 'Unclassified verified hours',

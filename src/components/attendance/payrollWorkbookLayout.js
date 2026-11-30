@@ -1,5 +1,5 @@
 import { XLSX_STYLE as S } from '../../lib/xlsxWriter.js';
-import { attendanceValues, exportSessions, newestFirst } from './payrollWorkbookAttendance.js';
+import { attendanceValues, exportSessions } from './payrollWorkbookAttendance.js';
 import { dateCell, clockCell, dur, row, tx, uniqueSheetName } from './payrollWorkbookCells.js';
 import { connecteamColumns } from './payrollWorkbookColumns.js';
 
@@ -15,7 +15,7 @@ function draftWorker(w, sessions) {
 
 export function payrollSheets(report, confidential) {
   const workers = report.workers.map((w) => ({ ...w, sessions: exportSessions(w), pay: confidential?.get(w.id) }))
-    .filter((w) => report.worker_id || w.sessions.length || w.pay);
+    .filter((w) => report.worker_id || w.sessions.length || w.konan_orphans?.length || w.pay);
   for (const w of workers) w.draft = draftWorker(w, w.sessions) || (w.pay && w.pay.status !== 'Calculated');
   const draft = workers.some((w) => w.draft);
   const optional = (key) => workers.some((w) => w.sessions.some((s) => s.legal[key] > 0));
@@ -34,21 +34,25 @@ export function payrollSheets(report, confidential) {
       return tx(v);
     }));
     const session = (s, w) => cells({ ...attendanceValues([s], s), employee: w.full_name });
-    const subtotal = (w) => cells({ ...attendanceValues(w.sessions), employee: w.full_name, date: 'Monthly Total',
+    // A published Konan duty with no attendance still appears (NIGHT = 1), so the Monthly Total equals the duties.
+    const orphan = (date, w) => cells({ employee: w.full_name, date, night: 1, managerNote: 'Konan duty (published schedule), no attendance' });
+    const entries = (w) => [...w.sessions.map((s) => ({ key: Date.parse(s.start_at), id: s.id, row: session(s, w) })),
+      ...(w.konan_orphans || []).map((d) => ({ key: Date.parse(`${d}T20:00:00Z`), id: d, row: orphan(d, w) }))].sort((a, b) => b.key - a.key || a.id.localeCompare(b.id));
+    const subtotal = (w) => cells({ ...attendanceValues(w.sessions), ...(w.konan_count != null ? { night: w.konan_count } : {}), employee: w.full_name, date: 'Monthly Total',
       ...w.pay?.cells, pay0: w.draft || (!confidential && report.payroll_ready === false) ? 'DRAFT' : w.pay?.status }, true);
     const draftSheet = (!confidential && report.payroll_ready === false) || people.some((w) => w.draft);
     const header = row(...cols.map((c) => tx(c.title, c.style || S.header)));
     if (!overview) {
-      const data = people.flatMap((w) => w.sessions.map((s) => ({ s, w }))).sort((a, b) => newestFirst(a.s, b.s));
+      const data = people.flatMap(entries).sort((a, b) => b.key - a.key);
       return { name, columns: cols.map((c) => c.width), printRows: 1, filterRows: data.length + 1, draft: draftSheet,
-        rows: [header, ...data.map(({ s, w }) => session(s, w)), ...people.map(subtotal)] };
+        rows: [header, ...data.map((e) => e.row), ...people.map(subtotal)] };
     }
     // All Employees: one uninterrupted block per employee (A→Z), sessions newest first, then that employee's Monthly Total.
     // The name is repeated on every row so filtering or copying never loses identity; the filter covers whole blocks.
     const rows = [header];
     for (const w of [...people].sort((a, b) => byName.compare(a.full_name, b.full_name) || a.id.localeCompare(b.id))) {
-      const ss = [...w.sessions].sort(newestFirst);
-      ss.forEach((s, i) => rows.push({ ...session(s, w), band: i ? 'body' : 'first' }));
+      const ss = entries(w);
+      ss.forEach((e, i) => rows.push({ ...e.row, band: i ? 'body' : 'first' }));
       rows.push({ ...subtotal(w), band: ss.length ? 'total' : 'solo' });
     }
     return { name, columns: cols.map((c) => c.width), printRows: 1, filterRows: rows.length, draft: draftSheet, rows };

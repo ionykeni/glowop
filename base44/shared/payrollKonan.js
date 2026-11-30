@@ -1,26 +1,25 @@
-import { localDateOf } from './workScheduleReport.js';
 import { inMonth } from './payrollHoursCalendar.js';
 
-// Sessions belong to the same duty when they start on the duty's date or within this gap after its previous session
-// (e.g. 21:00–23:00 and a 03:00 call-out are one overnight duty; consecutive nights are separate duties).
-const SAME_DUTY_GAP_MS = 8 * 3_600_000;
-
-// כוננות (Konan): duties are built only from verified, manager-designated sessions — never inferred from clock times.
-// Each duty counts once, in the month of its first session's Israel-local start date.
-// Returns Map(duty date -> counted session id) for duties starting in the report month.
-export function konanDuties(worker, range) {
-  const sessions = new Map();
-  for (const day of worker.days) for (const r of day.rows) if (r.kind === 'verified' && r.konan && r.start_at && r.end_at) sessions.set(r.id, r);
-  const ordered = [...sessions.values()].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at) || a.id.localeCompare(b.id));
-  const duties = new Map();
-  let duty = null;
-  for (const r of ordered) {
-    const start = Date.parse(r.start_at), date = localDateOf(start);
-    if (!duty || (date !== duty.date && start - duty.end >= SAME_DUTY_GAP_MS)) {
-      duty = { date, end: 0 };
-      if (inMonth(date, range)) duties.set(date, r.id);
-    }
-    duty.end = Math.max(duty.end, Date.parse(r.end_at));
+// כוננות (Konan) source of truth = the PUBLISHED work schedule, never attendance clock data.
+// A duty is a WorkShift with row_type NIGHT_ON_CALL, status PLANNED, an assigned worker, in a PUBLISHED schedule,
+// dated (Israel-local) inside the report month. One duty per worker per date (duplicate rows never pay twice).
+// The parent evening shift is never counted — only the NIGHT_ON_CALL row itself.
+// An ACTIVE KonanDutyException ("not performed") keeps the duty visible but excluded, with its reason.
+export function scheduledKonanDuties(shifts, schedules, exceptions, range) {
+  const published = new Set(schedules.filter((s) => s.status === 'PUBLISHED').map((s) => s.id));
+  const excluded = new Map(exceptions.filter((e) => e.state === 'ACTIVE').map((e) => [e.shift_id, e]));
+  const byWorker = new Map();
+  const ordered = [...shifts].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
+  for (const s of ordered) {
+    if (s.row_type !== 'NIGHT_ON_CALL' || s.status !== 'PLANNED' || !s.worker_id || !published.has(s.work_schedule_id) || !inMonth(s.date, range)) continue;
+    const list = byWorker.get(s.worker_id) || [];
+    if (list.some((d) => d.date === s.date)) continue;
+    const ex = excluded.get(s.id);
+    list.push({ date: s.date, shift_id: s.id, excluded: !!ex, ...(ex ? { reason: ex.reason, excluded_by: ex.created_by_name, excluded_at: ex.created_at } : {}) });
+    byWorker.set(s.worker_id, list);
   }
-  return duties;
+  return byWorker;
 }
+
+// Counted duty dates for a worker (excluded duties are not paid).
+export const countedKonanDates = (worker, range) => (worker.konan_duties || []).filter((d) => !d.excluded && inMonth(d.date, range)).map((d) => d.date);

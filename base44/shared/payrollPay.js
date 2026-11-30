@@ -4,23 +4,25 @@
 // Every line also carries `math`: the same amounts written the way the payroll workbook writes them
 // (e.g. 19 × 550, 151 × 51, 5.9 × 51 × 1.25, 15.3 × 51 × 0.5) so a manager can check each multiplication.
 import { addDays, localDateOf } from './workScheduleReport.js';
-import { konanDuties } from './payrollKonan.js';
+import { countedKonanDates } from './payrollKonan.js';
+import { workdays } from './payrollWorkdays.js';
+import { historicalPay } from './payrollHistorical.js';
 import { configStatus, employmentForMonth } from './employmentPolicy.js';
 import { emptyLegal } from './payrollHoursLegal.js';
-import { REST_WEEKDAY, ruleGaps } from './payrollHoursRules.js';
+import { ruleGaps } from './payrollHoursRules.js';
 
 const HOUR = 3_600_000;
 const RATES = { regular: 1, overtime125: 1.25, overtime150: 1.5, weekly_rest: 1.5, weekly_rest_ot175: 1.75, weekly_rest_ot200: 2 };
 const OVERTIME = ['overtime125', 'overtime150'], REST = ['weekly_rest', 'weekly_rest_ot175', 'weekly_rest_ot200'];
-// Shahaf-style split: ordinary hours at the base rate, overtime tiers at their full multiplier, and the weekly-rest
-// increment (+50%) only on hours whose base is already inside the ordinary hours — the same money, never paid twice.
-const ORDINARY = ['regular', 'weekly_rest', 'holiday', 'unresolved'];
-const FULL_TIERS = [['overtime125', 1.25], ['overtime150', 1.5], ['weekly_rest_ot175', 1.75], ['weekly_rest_ot200', 2]];
+// One consistent method (A): mutually exclusive hour buckets, each priced once at its FULL multiplier —
+// normal ×1.00, OT ×1.25 / ×1.50, weekly rest ×1.50, rest OT ×1.75 / ×2.00. No bucket's base is ever counted twice.
+// Unclassified (and holiday) hours are priced at ×1.00 only; their possible premium stays PENDING.
+const ORDINARY = ['regular', 'holiday', 'unresolved'];
+const FULL_TIERS = [['overtime125', 1.25], ['overtime150', 1.5], ['weekly_rest', 1.5], ['weekly_rest_ot175', 1.75], ['weekly_rest_ot200', 2]];
 const covers = (a, d) => a.effective_from <= d && (!a.effective_through || a.effective_through >= d);
 const hrs = (ms) => ms / HOUR;
 const sum = (o, keys) => keys.reduce((n, k) => n + o[k], 0);
 const ALL = Object.keys(emptyLegal());
-const weekday = (date) => new Date(`${date}T12:00:00Z`).getUTCDay();
 const daysIn = (range) => Math.round((Date.parse(range.next) - Date.parse(range.first)) / 86_400_000);
 
 // Hour-based pay (hourly wage, or a monthly salary paid by hours worked): every verified hour earns the base rate
@@ -37,7 +39,6 @@ function priceHours(l, rate, math, ordinaryCode, extra = {}) {
   const ordinary = sum(ms, ORDINARY);
   if (ordinary) math.push({ code: ordinaryCode, qty: hrs(ordinary), rate, amount: hrs(ordinary) * rate, ...extra });
   for (const [key, factor] of FULL_TIERS) if (ms[key]) math.push({ code: key, qty: hrs(ms[key]), rate, factor, amount: hrs(ms[key]) * rate * factor });
-  if (ms.weekly_rest) math.push({ code: 'REST_PREMIUM', qty: hrs(ms.weekly_rest), rate, factor: 0.5, amount: hrs(ms.weekly_rest) * rate * 0.5 });
 }
 
 function priceLine(l, a, range, flags) {
@@ -119,20 +120,6 @@ function reconcileGlobal(l, a, full, miss, flags) {
   } else if (difference) miss('GLOBAL_DIFFERENCE');
 }
 
-// Verified sessions keyed once: Israel-local start date, whether classified weekly-rest time is inside it, and
-// whether unclassified time falls on the rest day or its eve (a possible, unconfirmed rest shift).
-function verifiedSessions(worker, range) {
-  const map = new Map();
-  for (const day of worker.days) for (const r of day.rows) {
-    if (r.kind !== 'verified' || !r.start_at || !(r.counted_ms > 0)) continue;
-    const s = map.get(r.id) || { date: localDateOf(Date.parse(r.start_at)), rest: false, unresolvedDays: [] };
-    if (r.legal && sum(r.legal, REST) > 0) s.rest = true;
-    if (r.legal?.unresolved > 0) s.unresolvedDays.push(day.date);
-    map.set(r.id, s);
-  }
-  return [...map.values()].filter((s) => s.date >= range.first && s.date < range.next);
-}
-
 export function preparePay(worker, arrangements, range, team, now) {
   const list = arrangements.filter((a) => a.status !== 'VOIDED' && a.worker_profile_id === worker.id);
   const flags = new Set(), lines = new Map();
@@ -152,25 +139,18 @@ export function preparePay(worker, arrangements, range, team, now) {
     const l = lineFor(a);
     for (const k of Object.keys(l.ms)) l.ms[k] += day.legal?.[k] || 0;
   }
-  // Daily shifts: one per local date on which a verified session STARTS (an overnight shift is one shift, not two;
-  // several sessions on one date are one day). Weekly-rest shifts: one per such date whose session contains
-  // classified weekly-rest time. Both counted under the arrangement in effect on that start date.
-  const sessions = verifiedSessions(worker, range);
-  const shiftDates = new Set(sessions.map((s) => s.date)), restDates = new Set(), maybeRest = new Set();
-  for (const s of sessions) {
-    const a = list.find((x) => covers(x, s.date));
-    const restDay = REST_WEEKDAY[a?.weekly_rest_day || 'SATURDAY'];
-    if (s.rest) restDates.add(s.date);
-    else if (s.unresolvedDays.some((d) => [restDay, (restDay + 6) % 7].includes(weekday(d)))) maybeRest.add(s.date);
-  }
-  for (const date of shiftDates) { const a = list.find((x) => covers(x, date)); if (a) lineFor(a).days += 1; }
-  for (const date of restDates) { const a = list.find((x) => covers(x, date)); if (a) lineFor(a).shabbat_shifts += 1; }
-  for (const date of maybeRest) { const a = list.find((x) => covers(x, date)); if (a && !restDates.has(date)) lineFor(a).shabbat_unconfirmed += 1; }
-  // כוננות allowance: confirmed Konan duties × the fixed rate in effect on the duty's start date.
+  // Paid workdays (YOMIT): one per workday anchor — same-day sessions and midnight continuations count once.
+  // Operational Shabbat days: anchored Friday with work from 14:00, or anchored Saturday; each date once.
+  // Both counted under the arrangement in effect on the anchor date.
+  const wd = workdays(worker, range);
+  for (const date of wd.days.keys()) { const a = list.find((x) => covers(x, date)); if (a) lineFor(a).days += 1; }
+  for (const date of wd.shabbat_dates) { const a = list.find((x) => covers(x, date)); if (a) lineFor(a).shabbat_shifts += 1; }
+  // כוננות allowance: published-schedule Konan duties × the fixed rate in effect on the duty date.
   // A fixed contractual supplement, separate from statutory night-work, overtime and weekly-rest classification.
-  for (const date of konanDuties(worker, range).keys()) {
+  let konanUncovered = 0;
+  for (const date of countedKonanDates(worker, range)) {
     const a = list.find((x) => covers(x, date));
-    if (!a) continue;
+    if (!a) { konanUncovered += 1; flags.add('NO_ARRANGEMENT'); continue; }
     const l = lineFor(a);
     l.night_shifts = (l.night_shifts || 0) + 1;
     if (!a.night_shift_allowance) flags.add('KONAN_RATE');
@@ -183,12 +163,12 @@ export function preparePay(worker, arrangements, range, team, now) {
       l.night_shifts ||= 0; l.night_rate = a.night_shift_allowance; l.night_allowance = l.night_shifts * a.night_shift_allowance;
       if (l.night_shifts) l.math.push({ code: 'KONAN', qty: l.night_shifts, rate: a.night_shift_allowance, amount: l.night_allowance });
     }
-    // Contractual weekly-rest supplement per qualifying shift. Added on top of — never instead of — the statutory
-    // weekly-rest classification; shifts whose rest time is not yet classified are shown as unconfirmed, not paid.
+    // Contractual Shabbat supplement per operational Shabbat day (Friday from 14:00 / Saturday), each date once.
+    // It never replaces statutory weekly-rest pay: while that is not calculated, the difference stays for review.
     if (a.shabbat_supplement) {
       l.shabbat_rate = a.shabbat_supplement; l.shabbat_allowance = l.shabbat_shifts * a.shabbat_supplement;
       if (l.shabbat_shifts) l.math.push({ code: 'SHABBAT', qty: l.shabbat_shifts, rate: a.shabbat_supplement, amount: l.shabbat_allowance });
-      if (l.shabbat_unconfirmed) flags.add('SHABBAT_UNCONFIRMED');
+      if (l.shabbat_shifts && (a.compensation_type === 'DAILY' || l.ms.unresolved)) flags.add('SHABBAT_STATUTORY');
     }
     const gaps = ruleGaps(a);
     if (l.ms.unresolved && gaps.length) { l.rule_gaps = gaps; flags.add('RULE_SETTINGS'); }
@@ -215,7 +195,9 @@ export function preparePay(worker, arrangements, range, team, now) {
     global_checks: out.filter((l) => l.global_check).map((l) => l.global_check), premium_pay: total('premium_pay'), calculated_pay: calculated, total_pay: complete ? calculated : null,
     math: out.flatMap((l) => l.math.map((m) => ({ ...m, effective_from: l.effective_from }))),
     rule_gaps: [...new Set(out.flatMap((l) => l.rule_gaps || []))],
-    unpriced: [...out.flatMap((l) => l.unpriced), ...(uncovered ? [{ code: 'NO_ARRANGEMENT', ms: uncovered }] : [])], complete, flags: [...flags] };
+    unpriced: [...out.flatMap((l) => l.unpriced), ...(uncovered ? [{ code: 'NO_ARRANGEMENT', ms: uncovered }] : [])], complete, flags: [...flags],
+    konan_scheduled: countedKonanDates(worker, range).length, konan_uncovered: konanUncovered, yomit: wd.days.size, shabbat_days: wd.shabbat_dates.length,
+    historical: historicalPay(worker, list, range, wd) };
 }
 
 export function teamSubtotals(rows) {

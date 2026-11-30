@@ -1,7 +1,5 @@
 import { useState } from "react";
-import { Pencil, History, Moon } from "lucide-react";
-import { useAttendanceStatus } from "@/hooks/useAttendance";
-import KonanToggle from "./KonanToggle";
+import { Pencil, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import StatusBadge from "./StatusBadge";
 import CorrectionForm from "./CorrectionForm";
@@ -14,8 +12,6 @@ export default function AttendanceRow({ record, showWorker = false }) {
   const toggle = (m) => setMode((cur) => (cur === m ? null : m));
   const nextDay = record.end_at && localDate(record.end_at) !== record.local_date;
   const hasHistory = record.correction_count > 0 || record.was_auto_closed || record.status === "VOIDED" || !!record.konan_marked_at;
-  const isManager = !!useAttendanceStatus().data?.caller?.is_manager;
-  const canKonan = isManager && record.status !== "ACTIVE" && record.status !== "VOIDED";
 
   return (
     <div className="px-5 py-4 space-y-2.5 transition-colors duration-150 hover:bg-cream/50">
@@ -29,7 +25,6 @@ export default function AttendanceRow({ record, showWorker = false }) {
             <span className="text-muted-foreground"> · סה״כ {fmtMinutes(record.worked_minutes)}</span>
           </p>
           {record.source === "MANUAL" && <p className="text-[11px] text-muted-foreground">נוסף ידנית</p>}
-          {record.konan_duty && <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-brand-blue/10 px-2 py-0.5 text-[11px] font-semibold text-brand-blue"><Moon className="w-3 h-3" />כוננות</p>}
         </div>
         <StatusBadge status={record.display_status} />
       </div>
@@ -40,7 +35,6 @@ export default function AttendanceRow({ record, showWorker = false }) {
             <Pencil className="w-3.5 h-3.5" />תיקון שעות
           </Button>
         )}
-        {canKonan && <KonanToggle record={record} />}
         {hasHistory && (
           <Button size="sm" variant="ghost" className="h-8 rounded-full text-muted-foreground hover:bg-cream-deep" onClick={() => toggle("audit")}>
             <History className="w-3.5 h-3.5" />היסטוריית שינויים
