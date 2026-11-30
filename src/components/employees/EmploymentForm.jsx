@@ -50,8 +50,6 @@ export default function EmploymentForm({ worker, mode, base, target, onDone, onC
           <Input type="date" value={form.effective_from} onChange={(e) => set("effective_from")(e.target.value)} className={field} /></div>
         {correcting && <div className="space-y-1.5"><Label className="text-xs text-muted-foreground">סיום תוקף (ריק = ללא תאריך סיום)</Label>
           <Input type="date" value={form.effective_through} onChange={(e) => set("effective_through")(e.target.value)} className={field} /></div>}
-        <div className="space-y-1.5 sm:col-span-2"><Label className="text-xs text-muted-foreground">סיבת השינוי{reasonNeeded ? " *" : ""}</Label>
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="לדוגמה: תיקון טעות בתאריך התחילה" className={field} /></div>
         <div className="space-y-1.5 sm:col-span-2"><Label className="text-xs text-muted-foreground">הערות להסדר</Label>
           <Textarea value={form.notes} onChange={(e) => set("notes")(e.target.value)} rows={2} className={field} /></div>
       </div>
@@ -59,7 +57,7 @@ export default function EmploymentForm({ worker, mode, base, target, onDone, onC
       <p className="text-xs text-muted-foreground">{correcting ? "התיקון מחליף את ההסדר הנבחר; תקופות סמוכות מותאמות כך שלא תהיה חפיפה. הערכים הקודמים נשמרים בהיסטוריה."
         : "התנאים יחולו מהתאריך שנבחר ועד תחילת ההסדר הבא, אם קיים. תקופות קודמות נשמרות."}</p>
       {preview.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{preview.error.message}</p>}
-      {preview.data ? <ChangePreview preview={preview.data} confirmRetro={confirmRetro} setConfirmRetro={setConfirmRetro} reasonMissing={reasonNeeded && !reason.trim()}
+      {preview.data ? <ChangePreview preview={preview.data} confirmRetro={confirmRetro} setConfirmRetro={setConfirmRetro} reason={reason} setReason={setReason} reasonRequired={reasonNeeded}
         error={saver.error?.message} pending={saver.isPending} onApply={apply} onBack={() => preview.reset()} />
         : <div className="flex gap-2">
           <Button type="submit" disabled={preview.isPending} className="rounded-full">{preview.isPending && <Loader2 className="animate-spin" />}בדיקת השינוי</Button>

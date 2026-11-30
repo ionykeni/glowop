@@ -1,12 +1,15 @@
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { fmtDay } from "@/lib/attendanceFormat";
 import { COMPENSATION_LABELS, IMPACT_LABELS } from "@/lib/employmentLabels";
 
 const range = (r) => `${fmtDay(r.from)} – ${r.through ? fmtDay(r.through) : "ללא תאריך סיום"}`;
 
 // Shows exactly what the change does to existing periods before anything is saved.
-export default function ChangePreview({ preview, confirmRetro, setConfirmRetro, reasonMissing, error, pending, onApply, onBack }) {
+export default function ChangePreview({ preview, confirmRetro, setConfirmRetro, reason, setReason, reasonRequired, error, pending, onApply, onBack }) {
+  const reasonMissing = reasonRequired && !reason.trim();
   return (
     <div className="space-y-3 rounded-2xl border border-warm-line/70 bg-cream/60 p-4 text-sm">
       <h3 className="text-base">בדיקת השינוי לפני שמירה</h3>
@@ -26,7 +29,10 @@ export default function ChangePreview({ preview, confirmRetro, setConfirmRetro, 
         <input type="checkbox" className="mt-0.5" checked={confirmRetro} onChange={(e) => setConfirmRetro(e.target.checked)} />
         השינוי חל מ־{fmtDay(preview.affected_from)}, תאריך שכבר עבר. אני מאשר/ת שינוי רטרואקטיבי; הכנת השכר תחושב מחדש, ודוחות שהופקו לפני כן מבוססים על התנאים הקודמים.
       </label>}
-      {reasonMissing && <p className="text-xs text-red-700">יש לציין סיבה לשינוי בטופס.</p>}
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">סיבת השינוי{reasonRequired ? " *" : ""}</Label>
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="לדוגמה: תיקון טעות בתאריך התחילה" className="rounded-xl border-warm-line bg-card" />
+      </div>
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-700">{error}</p>}
       <div className="flex gap-2">
         <Button type="button" className="rounded-full" disabled={pending || reasonMissing || (preview.retroactive && !confirmRetro)} onClick={onApply}>{pending && <Loader2 className="animate-spin" />}אישור ושמירה</Button>
