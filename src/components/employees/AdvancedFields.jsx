@@ -4,6 +4,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { REST_DAY_LABELS, HOLIDAY_LABELS, LEGAL_LABELS, OVERTIME_REVIEW_LABELS } from "@/lib/employmentLabels";
 import FieldSelect from "./FieldSelect";
+import ClassificationFields from "./ClassificationFields";
+
+const PRORATION_LABELS = { FULL_MONTH: "חודש מלא בלבד", CALENDAR_DAYS: "יחסי לפי ימי תוקף בחודש", HOURS_WORKED: "לפי שעות עבודה ÷ מחלק" };
 
 const Text = ({ label, value, onChange, type = "text", ...rest }) => (
   <div className="space-y-1.5"><Label className="text-xs text-muted-foreground">{label}</Label>
@@ -28,7 +31,9 @@ export default function AdvancedFields({ form, set }) {
         <FieldSelect label="לוח חגים" value={form.holiday_calendar} onChange={set("holiday_calendar")} options={HOLIDAY_LABELS} placeholder="נדרש בירור" />
         <FieldSelect label="מסגרת משפטית / ענפית" value={form.legal_framework} onChange={set("legal_framework")} options={LEGAL_LABELS} placeholder="נדרש בירור" />
         <FieldSelect label="הסדר שעות נוספות" value={form.overtime_review_status} onChange={set("overtime_review_status")} options={OVERTIME_REVIEW_LABELS} placeholder="נדרש בירור" />
+        {type === "MONTHLY" && <FieldSelect label="שכר חודשי חלקי" value={form.monthly_proration} onChange={set("monthly_proration")} options={PRORATION_LABELS} placeholder="חודש מלא בלבד" />}
         <Text label="הפניה למסמך / בדיקה" value={form.review_reference} onChange={set("review_reference")} placeholder="לדוגמה: חוזה עבודה מיום…" />
+        <ClassificationFields form={form} set={set} />
       </div>}
     </div>
   );

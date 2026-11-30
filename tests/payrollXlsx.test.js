@@ -191,7 +191,9 @@ test('salary never enters general workbook; confidential estimates and exception
   assert.match(c['xl/workbook.xml'], /Payroll Review/);
   assert.match(sheet(c, 5), /Affected Hours/);
   const one = payPrepWorkbook({ ...confidential, report: { ...report, worker_id: 'w1', workers: report.workers.filter((w) => w.id === 'w1') } });
-  assert.equal(Object.keys(unzip(one)).filter((k) => k.startsWith('xl/worksheets/')).length, 1);
+  // One employee sheet plus its compact Pay Calculation breakdown.
+  assert.equal(Object.keys(unzip(one)).filter((k) => k.startsWith('xl/worksheets/')).length, 2);
+  assert.match(unzip(one)['xl/workbook.xml'], /Pay Calculation/);
 });
 
 test('NIGHT reconciles with confirmed konan duties: two sessions in one duty give 1, subtotal equals duties', () => {

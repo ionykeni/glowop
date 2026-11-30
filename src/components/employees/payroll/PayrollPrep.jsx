@@ -13,7 +13,7 @@ import PayrollCorrectionsNotice from "./PayrollCorrectionsNotice";
 import { PAY_NOTICE, money } from "./payPrepLabels";
 import { payPrepWorkbook, payPrepXlsxName } from "./payPrepXlsx";
 
-const HEAD = ["עובד", "מאומת", ...LEGAL_COLS.map((k) => PAYROLL_LEGAL[k]), "ימים", "לילות מזכים", "תוספת לילה", "בסיס", "תוספות", "רכיבים שחושבו", "סה״כ", "מצב"];
+const HEAD = ["עובד", "מאומת", ...LEGAL_COLS.map((k) => PAYROLL_LEGAL[k]), "ימים", "כוננויות", "תוספת כוננות", "משמרות שבת", "בסיס", "תוספות", "רכיבים שחושבו", "סה״כ", "מצב"];
 
 export default function PayrollPrep({ workers }) {
   const current = monthOf(israelToday());

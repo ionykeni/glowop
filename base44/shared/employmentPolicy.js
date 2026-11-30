@@ -56,6 +56,9 @@ export function validateArrangement(input) {
   const night = validateNight(a);
   if (night.error) return night;
   Object.assign(out, night.value);
+  const extra = validatePayRules(a, out);
+  if (extra.error) return extra;
+  Object.assign(out, extra.value);
   const needsReference = out.legal_framework === 'IL_SECTOR_AGREEMENT_OR_EXTENSION_ORDER' || out.overtime_review_status === 'DOCUMENTED_ARRANGEMENT_REVIEWED' || out.global_overtime_review_status === 'DOCUMENTED_AND_REVIEWED';
   if (needsReference && !out.review_reference) return fail('נדרשת הפניה למסמך או לבדיקה שאושרה');
   return { value: out };
@@ -67,6 +70,40 @@ function validateNight(a) {
   if (a.night_shift_allowance == null || a.night_shift_allowance === '') return { value: {} };
   if (!money(a.night_shift_allowance, 5000)) return fail('יש להזין תוספת כוננות תקינה בש״ח');
   return { value: { night_shift_allowance: a.night_shift_allowance } };
+}
+
+// Optional contractual / classification inputs. All are explicit manager entries; none is ever defaulted.
+// • shabbat_supplement: fixed NIS per shift containing classified weekly-rest time (contractual, on top of statutory pay).
+// • monthly_proration (MONTHLY only): FULL_MONTH (default), CALENDAR_DAYS, or HOURS_WORKED (hours ÷ divisor × salary).
+// • Classification thresholds in hours, used once for every week of the arrangement (see payrollHoursRules.js).
+export const PRORATION = ['FULL_MONTH', 'CALENDAR_DAYS', 'HOURS_WORKED'];
+const HOUR_FIELDS = { daily_regular_hours: [1, 10], rest_eve_regular_hours: [0, 10], night_regular_hours: [1, 10], weekly_regular_hours: [1, 42], weekly_rest_hours: [36, 72] };
+function validatePayRules(a, out) {
+  const value = {};
+  if (a.shabbat_supplement != null && a.shabbat_supplement !== '') {
+    if (!money(a.shabbat_supplement, 5000)) return fail('יש להזין תוספת שבת תקינה בש״ח');
+    value.shabbat_supplement = a.shabbat_supplement;
+  }
+  if (a.monthly_proration != null && a.monthly_proration !== '') {
+    if (a.compensation_type !== 'MONTHLY' || !PRORATION.includes(a.monthly_proration)) return fail('שיטת חלקיות השכר החודשי אינה תקינה');
+    if (a.monthly_proration === 'HOURS_WORKED' && !out.monthly_hours_divisor) return fail('חלקיות לפי שעות עבודה מחייבת מחלק שעות חודשי');
+    value.monthly_proration = a.monthly_proration;
+  }
+  for (const [k, [min, max]] of Object.entries(HOUR_FIELDS)) {
+    const v = a[k];
+    if (v == null || v === '') continue;
+    if (!Number.isFinite(v) || v < min || v > max || Math.abs(Math.round(v * 60) - v * 60) > 1e-6) return fail('אחת מהגדרות סיווג השעות אינה תקינה');
+    value[k] = v;
+  }
+  if (a.weekly_rest_start != null && a.weekly_rest_start !== '') {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(a.weekly_rest_start)) return fail('שעת תחילת המנוחה השבועית אינה תקינה');
+    value.weekly_rest_start = a.weekly_rest_start;
+  }
+  if (value.weekly_rest_start && value.weekly_rest_hours) {
+    const [h, m] = value.weekly_rest_start.split(':').map(Number);
+    if (h * 60 + m + value.weekly_rest_hours * 60 < 48 * 60) return fail('חלון המנוחה השבועית חייב לכלול את כל יום המנוחה');
+  }
+  return { value };
 }
 
 export const configStatus = (a) => (!a.weekly_rest_day || [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status]

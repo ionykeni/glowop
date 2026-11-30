@@ -17,6 +17,7 @@ function reviewedWeek(arrangements, week) {
   if (relevant.length > 1) return { issue: 'OVERLAP' };
   const p = relevant[0];
   if (p.effective_from > week || p.effective_through < end) return { issue: 'COVERAGE' };
+  if (p.blocked) return { issue: p.blocked };
   if (week < '2018-04-01' || p.rule !== 'IL_SECTION_16_SUN_SAT') return { issue: 'UNSUPPORTED' };
   if (p.inputs_verified !== true || !p.review_reference?.trim()) return { issue: 'UNVERIFIED' };
   if (!minuteLimit(p.weekly_regular_minutes, 1, 2520)) return { issue: 'WEEKLY_LIMIT' };
@@ -29,7 +30,9 @@ function reviewedWeek(arrangements, week) {
   }
   const windows = p.special_windows.map((w) => ({ start: instant(w.start_at), end: instant(w.end_at), kind: w.kind }));
   if (windows.some((w) => !(w.start < w.end) || !['weekly_rest', 'holiday'].includes(w.kind))) return { issue: 'WINDOWS' };
-  return { rule: { limits, windows, weekly: p.weekly_regular_minutes * MINUTE } };
+  // Optional reviewed night-shift threshold (e.g. from the employment arrangement); without it night days block the week.
+  const night = minuteLimit(p.night_regular_minutes, 1, 600) ? p.night_regular_minutes * MINUTE : null;
+  return { rule: { limits, windows, weekly: p.weekly_regular_minutes * MINUTE, night } };
 }
 
 function specialPieces(p, windows) {
@@ -83,11 +86,15 @@ export function classifyPayrollWeek(week, days, arrangements) {
     affected.get(reason).push(date);
   };
   if (!rule) reasons.add('ARRANGEMENT');
+  const nightDays = new Set();
   for (const day of days) {
     if (day.review) mark('ATTENDANCE', day.date);
     const night = day.verified.reduce((n, p) => n + span(p.start, p.end, localToUtcMs(day.date), localToUtcMs(day.date, '06:00'))
       + span(p.start, p.end, localToUtcMs(day.date, '22:00'), localToUtcMs(addDays(day.date, 1))), 0);
-    if (day.overnight || night >= 120 * MINUTE) mark('NIGHT', day.date);
+    // A shift crossing midnight is one workday split over two dates: it always stays for review. A same-date night
+    // day uses the reviewed night threshold when one is configured.
+    if (day.overnight) mark('NIGHT', day.date);
+    else if (night >= 120 * MINUTE) { if (rule?.night != null) nightDays.add(day.date); else mark('NIGHT', day.date); }
     if (rule && day.verified.length && !rule.limits.has(day.date)) mark('DAILY_LIMIT', day.date);
   }
   const prepared = days.map((d) => ({ ...d, pieces: rule ? d.verified.flatMap((p) => specialPieces(p, rule.windows)) : d.verified }));
@@ -105,7 +112,7 @@ export function classifyPayrollWeek(week, days, arrangements) {
       perRecord.get(p.recordId)[category] += ms;
     };
     if (blocked) for (const p of day.pieces) add(p, 'unresolved', p.end - p.start);
-    else if (day.pieces.length) classifyDay(day.pieces, rule.limits.get(day.date), add, quota);
+    else if (day.pieces.length) classifyDay(day.pieces, Math.min(rule.limits.get(day.date), nightDays.has(day.date) ? rule.night : Infinity), add, quota);
     result.set(day.date, totals);
     records.set(day.date, perRecord);
   }

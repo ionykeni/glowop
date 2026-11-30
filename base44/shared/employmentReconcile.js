@@ -8,7 +8,8 @@ const endOf = (a) => a.effective_through || OPEN_END;
 const shown = (d) => (d === OPEN_END ? null : d);
 export const BUSINESS_FIELDS = ['worker_profile_id', 'compensation_type', 'hourly_wage', 'daily_wage', 'daily_work_definition', 'monthly_salary',
   'monthly_hours_divisor', 'global_overtime_amount', 'global_overtime_covered_hours', 'global_overtime_review_status', 'night_shift_allowance', 'workweek_days', 'weekly_rest_day',
-  'holiday_calendar', 'legal_framework', 'overtime_review_status', 'review_reference', 'notes'];
+  'holiday_calendar', 'legal_framework', 'overtime_review_status', 'review_reference', 'notes', 'shabbat_supplement', 'monthly_proration',
+  'daily_regular_hours', 'rest_eve_regular_hours', 'night_regular_hours', 'weekly_regular_hours', 'weekly_rest_start', 'weekly_rest_hours'];
 const fail = (error, status = 400, code) => ({ error, status, ...(code ? { code } : {}) });
 const businessOf = (a) => Object.fromEntries(BUSINESS_FIELDS.filter((k) => a[k] != null && a[k] !== '').map((k) => [k, a[k]]));
 const withRange = (values, from, through) => ({ ...values, effective_from: from, ...(through === OPEN_END ? {} : { effective_through: through }) });

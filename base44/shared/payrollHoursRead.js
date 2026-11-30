@@ -5,6 +5,7 @@ import { buildPayrollHoursReport } from './payrollHoursReport.js';
 import { employmentForMonth, configStatus } from './employmentPolicy.js';
 import { addDays } from './workScheduleReport.js';
 import { attachPayrollExportIndicators } from './payrollExportIndicators.js';
+import { derivedHoursArrangements, mergeHoursRules } from './payrollHoursRules.js';
 
 // Only non-monetary fields ever leave the confidential employment entity through this report.
 const publicEmployment = (a) => ({ worker_profile_id: a.worker_profile_id, status: a.status, effective_from: a.effective_from,
@@ -48,7 +49,7 @@ export async function loadPayrollData(db, body, now) {
   if (!range || !validWorker) return { error: 'יש לבחור חודש ועובד תקינים', status: 400 };
   const scope = workerId ? { worker_profile_id: workerId } : {};
   const lo = iso(range.lower), hi = iso(range.upper);
-  const [records, requests, arrangements, profiles, employmentRows] = await Promise.all([
+  const [records, requests, explicitRules, profiles, employmentRows, holidays] = await Promise.all([
     readRows(db.AttendanceRecord, { ...scope, status: { $ne: 'VOIDED' }, $or: [
       { effective_start_at: { $gte: lo, $lt: hi } },
       { effective_start_at: { $lt: lo }, effective_end_at: { $gt: lo } },
@@ -59,8 +60,13 @@ export async function loadPayrollData(db, body, now) {
     readRows(db.AttendanceCorrectionRequest, { ...scope, status: { $in: ['PENDING', 'APPROVING'] } }, 2000),
     readRows(db.PayrollHoursArrangement, { ...scope, effective_from: { $lte: range.through }, effective_through: { $gte: range.from } }, 2000),
     readRows(db.WorkerProfile, workerId ? { id: workerId } : {}, 2000),
-    readRows(db.EmploymentArrangement, { ...scope, status: 'ACTIVE', effective_from: { $lte: addDays(range.next, -1) } }, 4000),
+    // Through the end of the last report week: classification of a week needs every arrangement touching it.
+    readRows(db.EmploymentArrangement, { ...scope, status: 'ACTIVE', effective_from: { $lte: range.through } }, 4000),
+    // Listed holidays only block automatic classification of their week (never priced from this list).
+    readRows(db.HousekeepingHoliday, { date: { $gte: range.from, $lte: addDays(range.through, 1) } }, 500),
   ]);
+  const arrangements = mergeHoursRules(explicitRules,
+    derivedHoursArrangements(employmentRows, range, holidays.filter((h) => h.is_active !== false).map((h) => h.date)));
   const employment = employmentForMonth(employmentRows.map(publicEmployment), range);
   const report = buildPayrollHoursReport({ records, requests, arrangements, profiles, employment, workerId, range, now: now.getTime() });
   if (workerId && !report.workers.length) return { error: 'העובד לא נמצא', status: 404 };

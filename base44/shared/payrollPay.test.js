@@ -47,8 +47,10 @@ test('daily: counts verified days only; multiple sessions on one day count once'
   const w = worker([rec('a', '2026-11-08', '08:00', '12:00'), rec('b', '2026-11-08', '13:00', '17:00'), rec('c', '2026-11-09', '08:00', '16:00')]);
   const p = pay(w, [emp('e1', { compensation_type: 'DAILY', daily_wage: 550 })]);
   assert.equal(p.daily_shifts, 2);
-  assert.equal(p.base_pay, null, 'attendance dates are not automatically payable daily wages');
-  assert.ok(p.unpriced.some((u) => u.code === 'DAILY_DEFINITION'));
+  assert.equal(p.base_pay, 2 * 550, 'one daily wage per worked date');
+  assert.deepEqual(p.math.filter((m) => m.code === 'DAYS').map((m) => [m.qty, m.rate, m.amount]), [[2, 550, 1100]]);
+  assert.ok(p.flags.includes('DAILY_DEFINITION'), 'missing written work-day definition stays flagged');
+  assert.equal(p.total_pay, null);
 });
 
 test('monthly: full month base; mid-month change is split per arrangement and flagged for proration', () => {
@@ -195,15 +197,18 @@ test('no premium from an unverified threshold: a missing daily limit leaves the 
   assert.equal(w.legal.unresolved, 11 * H);
   assert.equal(w.legal.weekly_rest + w.legal.weekly_rest_ot175 + w.legal.weekly_rest_ot200, 0);
   const p = pay(w, [hourly()]);
-  assert.equal(p.base_pay, 0);
+  assert.equal(p.base_pay, 11 * 40, 'every verified hour earns the base rate once');
+  assert.equal(p.premium_pay, 0, 'no premium without a verified threshold');
   assert.equal(p.total_pay, null);
   assert.deepEqual(p.unpriced, [{ code: 'PREMIUM_UNKNOWN', ms: 11 * H }]);
 });
 
-test('unresolved hours are never folded into a base-rate estimate and there is no total', () => {
+test('unclassified hours earn only the base rate (premium unknown) and there is no total', () => {
   const p = pay(worker([rec('a', '2026-11-08', '08:00', '16:00')]), [hourly()]);
-  assert.equal(p.base_pay, 0);
-  assert.equal(p.calculated_pay, 0);
+  assert.equal(p.base_pay, 320);
+  assert.equal(p.calculated_pay, 320);
+  assert.ok(p.flags.includes('RULE_SETTINGS'));
+  assert.deepEqual(p.rule_gaps, ['daily_regular_hours', 'weekly_regular_hours', 'weekly_rest_start', 'weekly_rest_hours']);
   assert.equal(p.total_pay, null);
   assert.deepEqual(p.unpriced, [{ code: 'PREMIUM_UNKNOWN', ms: 8 * H }]);
 });
@@ -211,8 +216,8 @@ test('unresolved hours are never folded into a base-rate estimate and there is n
 test('daily: an overnight session is one shift, not two', () => {
   const p = pay(worker([rec('n', '2026-11-10', '20:00', '06:00')]), [emp('e1', { compensation_type: 'DAILY', daily_wage: 550, daily_work_definition: 'משמרת' })]);
   assert.equal(p.daily_shifts, 1);
-  assert.equal(p.base_pay, null);
-  assert.equal(p.total_pay, null, 'daily eligibility and overtime are unpriced');
+  assert.equal(p.base_pay, 550);
+  assert.equal(p.total_pay, null, 'daily-paid overtime is unpriced');
   assert.ok(p.unpriced.some((u) => u.code === 'DAILY_OVERTIME'));
 });
 

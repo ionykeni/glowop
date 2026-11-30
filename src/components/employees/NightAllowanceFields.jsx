@@ -5,8 +5,9 @@ export default function NightAllowanceFields({ form, set }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Money label="תוספת כוננות למשמרת (₪)" value={form.night_shift_allowance} onChange={set("night_shift_allowance")} />
-      <p className="self-end rounded-xl bg-cream-deep/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-        סכום קבוע לכל כוננות שסומנה ע״י מנהל בסטופר, ללא תלות בשעות עבודה בפועל. נפרד מתוספות עבודת לילה, שעות נוספות ומנוחה שבועית.
+      <Money label="תוספת שבת למשמרת (₪)" value={form.shabbat_supplement} onChange={set("shabbat_supplement")} />
+      <p className="rounded-xl bg-cream-deep/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground sm:col-span-2">
+        כוננות: סכום קבוע לכל כוננות שסומנה ע״י מנהל בסטופר. שבת: סכום חוזי קבוע לכל משמרת שכוללת שעות מנוחה שבועית שסווגו – בנוסף לתשלום לפי החוק, לא במקומו.
       </p>
     </div>
   );

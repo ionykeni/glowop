@@ -64,6 +64,15 @@
       "type": "number",
       "description": "MONTHLY types only, optional: documented hours divisor for an hourly-equivalent rate. Never defaulted."
     },
+    "monthly_proration": {
+      "type": "string",
+      "enum": [
+        "FULL_MONTH",
+        "CALENDAR_DAYS",
+        "HOURS_WORKED"
+      ],
+      "description": "MONTHLY only, optional contractual proration: FULL_MONTH (default; partial months stay unpriced), CALENDAR_DAYS (salary x covered days / days in month), HOURS_WORKED (verified hours / monthly_hours_divisor x salary)."
+    },
     "global_overtime_amount": {
       "type": "number",
       "description": "NIS, documented fixed monthly global-overtime component; MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT only"
@@ -85,19 +94,23 @@
     },
     "night_shift_allowance": {
       "type": "number",
-      "description": "Optional contractual fixed NIS supplement per qualifying night shift. Not statutory night-work overtime."
+      "description": "Optional contractual fixed NIS supplement per confirmed Konan (on-call) duty. Not statutory night-work overtime."
+    },
+    "shabbat_supplement": {
+      "type": "number",
+      "description": "Optional contractual fixed NIS supplement per shift containing classified weekly-rest time. Added on top of statutory weekly-rest pay, never instead of it."
     },
     "night_rule_start": {
       "type": "string",
-      "description": "HH:mm Israel time: start of the qualifying night window"
+      "description": "Legacy, unused: HH:mm start of a night window"
     },
     "night_rule_end": {
       "type": "string",
-      "description": "HH:mm Israel time: end of the qualifying night window (may cross midnight)"
+      "description": "Legacy, unused: HH:mm end of a night window"
     },
     "night_rule_min_minutes": {
       "type": "number",
-      "description": "Minimum verified minutes inside the window for a shift to qualify"
+      "description": "Legacy, unused"
     },
     "night_rule_review_status": {
       "type": "string",
@@ -124,6 +137,30 @@
         "FRIDAY",
         "SUNDAY"
       ]
+    },
+    "daily_regular_hours": {
+      "type": "number",
+      "description": "Classification: documented regular hours per workday before daily overtime. Never defaulted."
+    },
+    "rest_eve_regular_hours": {
+      "type": "number",
+      "description": "Classification, optional: regular hours on the day before the weekly rest day (empty = same as daily)"
+    },
+    "night_regular_hours": {
+      "type": "number",
+      "description": "Classification, optional: regular hours of a night shift (empty = night days stay for review)"
+    },
+    "weekly_regular_hours": {
+      "type": "number",
+      "description": "Classification: documented weekly regular hours before weekly overtime (max 42)"
+    },
+    "weekly_rest_start": {
+      "type": "string",
+      "description": "Classification: HH:mm Israel time on the day before the weekly rest day when the weekly rest window starts"
+    },
+    "weekly_rest_hours": {
+      "type": "number",
+      "description": "Classification: length of the weekly rest window in hours (36-72, must cover the whole rest day)"
     },
     "holiday_calendar": {
       "type": "string",

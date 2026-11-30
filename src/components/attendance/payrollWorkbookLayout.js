@@ -20,8 +20,8 @@ export function payrollSheets(report, confidential) {
   const draft = workers.some((w) => w.draft);
   const optional = (key) => workers.some((w) => w.sessions.some((s) => s.legal[key] > 0));
   const common = connecteamColumns(optional);
-  const extra = confidential ? ['Payroll Status', 'Base Pay (ILS)', 'Premiums (ILS)', 'Night Allowance (ILS)', 'Global Overtime (ILS)', 'Calculated Pay (ILS)', 'Total Pay (ILS)', 'Payroll Exceptions']
-    .map((title, i) => col(`pay${i}`, title, i === 7 ? 32 : title.length + 2)) : (draft || report.payroll_ready === false) ? [col('pay0', 'Payroll Status', 17)] : [];
+  const extra = confidential ? ['Payroll Status', 'Base Pay (ILS)', 'Premiums (ILS)', 'Night Allowance (ILS)', 'Shabbat Allowance (ILS)', 'Global Overtime (ILS)', 'Calculated Pay (ILS)', 'Total Pay (ILS)', 'Payroll Exceptions']
+    .map((title, i) => col(`pay${i}`, title, i === 8 ? 32 : title.length + 2)) : (draft || report.payroll_ready === false) ? [col('pay0', 'Payroll Status', 17)] : [];
   const makeSheet = (name, people, overview) => {
     const cols = [...(overview ? [col('employee', 'Employee Name', 26)] : []), ...common, ...extra];
     const cells = (values, subtotal) => row(...cols.map(({ key, type }) => {
@@ -53,7 +53,7 @@ export function payrollSheets(report, confidential) {
     }
     return { name, columns: cols.map((c) => c.width), printRows: 1, filterRows: rows.length, draft: draftSheet, rows };
   };
-  const used = new Set(report.worker_id ? [] : [allName.toLowerCase(), ...(confidential ? [reviewName.toLowerCase()] : [])]);
+  const used = new Set(report.worker_id ? [] : [allName.toLowerCase(), ...(confidential ? [reviewName.toLowerCase(), 'pay calculation'] : [])]);
   const sheets = workers.map((w) => makeSheet(uniqueSheetName(w.full_name, used), [w], false));
   return report.worker_id ? sheets : [makeSheet(allName, workers, true), ...sheets];
 }
