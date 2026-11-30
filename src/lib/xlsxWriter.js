@@ -43,13 +43,21 @@ const formats = ['[h]:mm', 'dd/mm/yyyy', 'dd/mm/yyyy hh:mm', 'hh:mm', '#,##0.00'
 const fills = ['F3F4F6', 'E8EBEF', 'F2EFEB', 'EAE3F5', 'F8E5D7', 'DDECF8', 'E5EBF3'];
 const styles = [[0,0,0], [0,1,2], [164,0,0], [165,0,0], [166,0,0], [164,1,3], [0,1,3], [1,1,3], [168,1,3], [167,0,0],
   ...[4,5,6,7,8].map((fill) => [0,1,fill])];
+// Border sets (1-based ids). Grouped rows use them so every employee block reads as one unit:
+// body = light grid; first = stronger top line on an employee's first row; total = separator under the Monthly Total.
+const LIGHT = 'thin|E0E3E7', TOP = 'medium|8A929C', SEP = 'thin|8A929C';
+const BORDERS = [[LIGHT, LIGHT, LIGHT, LIGHT], [LIGHT, LIGHT, TOP, LIGHT], [LIGHT, LIGHT, LIGHT, SEP], [LIGHT, LIGHT, TOP, SEP]];
+const borderXml = (sides) => `<border>${['left','right','top','bottom'].map((side, i) => { const [style, color] = sides[i].split('|');
+  return `<${side} style="${style}"><color rgb="FF${color}"/></${side}>`; }).join('')}<diagonal/></border>`;
+// Row band → border set; the cell's own format/font/fill are kept.
+export const XLSX_BAND = { body: 1, first: 2, total: 3, solo: 4 };
 const STYLES = `${declaration}<styleSheet xmlns="${namespace}">
 <numFmts count="${formats.length}">${formats.map((f,i) => `<numFmt numFmtId="${164+i}" formatCode="${f}"/>`).join('')}</numFmts>
 <fonts count="2">${['','<b/>'].map(b => `<font>${b}<sz val="10"/><color rgb="FF222222"/><name val="Arial"/></font>`).join('')}</fonts>
 <fills count="${fills.length+2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills.map(c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`).join('')}</fills>
-<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${['left','right','top','bottom'].map(side => `<${side} style="thin"><color rgb="FFE0E3E7"/></${side}>`).join('')}<diagonal/></border></borders>
+<borders count="${BORDERS.length + 1}"><border><left/><right/><top/><bottom/><diagonal/></border>${BORDERS.map(borderXml).join('')}</borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="${styles.length}">${styles.map(([fmt,font,fill]) => `<xf numFmtId="${fmt}" fontId="${font}" fillId="${fill}" borderId="${fill ? 1 : 0}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="${fmt ? 'right' : 'left'}" readingOrder="0"/></xf>`).join('')}</cellXfs>
+<cellXfs count="${styles.length * (BORDERS.length + 1)}">${[0, ...BORDERS.map((_, i) => i + 1)].flatMap((band) => styles.map(([fmt,font,fill]) => `<xf numFmtId="${fmt}" fontId="${font}" fillId="${fill}" borderId="${band || (fill ? 1 : 0)}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="${fmt ? 'right' : 'left'}" readingOrder="0"/></xf>`)).join('')}</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
 const esc = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
@@ -66,9 +74,14 @@ function cellXml(value, ref) {
 }
 
 function sheetXml({ columns, rows, filterRows = 0, draft = false }) {
-  const body = rows.map(({ cells }, r) => {
+  const body = rows.map(({ cells, band }, r) => {
     const n = r + 1;
-    return `<row r="${n}" ht="19" customHeight="1">${cells.map((v, i) => cellXml(v, `${colName(i)}${n}`)).join('')}</row>`;
+    // Banded rows: every cell (blank ones too) carries the band's borders, so gridlines and separators are continuous.
+    const xml = band ? cells.map((v, i) => {
+      const ref = `${colName(i)}${n}`, base = typeof v === 'object' && v ? v.s || 0 : 0, s = XLSX_BAND[band] * styles.length + base;
+      return cellXml(v, ref) ? cellXml(typeof v === 'object' ? { ...v, s } : typeof v === 'number' ? { v, s } : { text: v, s }, ref) : `<c r="${ref}" s="${s}"/>`;
+    }) : cells.map((v, i) => cellXml(v, `${colName(i)}${n}`));
+    return `<row r="${n}" ht="19" customHeight="1">${xml.join('')}</row>`;
   }).join('');
   return `${declaration}<worksheet xmlns="${namespace}"><sheetPr>${draft ? '<tabColor rgb="FFC9AF83"/>' : ''}<pageSetUpPr fitToPage="1"/></sheetPr>
 <sheetViews><sheetView showGridLines="1" rightToLeft="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>

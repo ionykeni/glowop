@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { payrollWorkbook, payrollXlsxName } from '../src/components/attendance/payrollXlsx.js';
 import { clockCell, uniqueSheetName } from '../src/components/attendance/payrollWorkbookCells.js';
+import { exportSessions } from '../src/components/attendance/payrollWorkbookAttendance.js';
 import { attachPayrollExportIndicators } from '../base44/shared/payrollExportIndicators.js';
 import { buildPayrollHoursReport } from '../base44/shared/payrollHoursReport.js';
 import { preparePay, teamSubtotals } from '../base44/shared/payrollPay.js';
@@ -63,9 +64,10 @@ test('actual workbooks open as compact English LTR tables, with filter limited t
     }
     const overview = sheet(f), head = headers(overview);
     assert.deepEqual(head.slice(0, 18), ['Employee Name', 'Start Date', 'In', 'Out', 'Shift Hours', 'Daily Total Hours', 'YOMIT', 'NIGHT', 'SHABBAT', 'Total Paid Hours', 'Total Regular Hours', 'Overtime x1.25', 'Overtime x1.5', 'Overtime x2.0', 'Total Overtime', 'Base Rate Hours', 'Employee Notes', 'Manager Notes']);
-    assert.match(overview, /autoFilter ref="A1:[A-Z]+9"/);
+    assert.match(overview, /autoFilter ref="A1:[A-Z]+12"/);
     assert.equal(rows(overview).length, 12);
-    const sessions = rows(overview).slice(1, 9), totals = rows(overview).slice(9);
+    const body = rows(overview).slice(1), sessions = body.filter((r) => !r.includes('Monthly Total')), totals = body.filter((r) => r.includes('Monthly Total'));
+    assert.equal(sessions.length, 8);
     assert.equal(minutes(sessions.map((r) => value(r, 'E'))), report.team.hours.verified);
     assert.equal(minutes(totals.map((r) => value(r, 'E'))), report.team.hours.verified);
     assert.ok(totals.every((r) => r.includes('Monthly Total')));
@@ -74,6 +76,46 @@ test('actual workbooks open as compact English LTR tables, with filter limited t
     assert.match(f['xl/styles.xml'], /\[h\]:mm/);
     assert.match(f['xl/styles.xml'], /FFEAE3F5/);
     assert.doesNotMatch(f['xl/styles.xml'], /AM\/PM|wrapText/);
+  }
+});
+
+const textOf = (r, col) => r.match(new RegExp(`<c r="${col}\\d+"[^>]*><is><t[^>]*>([^<]*)</t>`))?.[1];
+const styleOf = (r, col) => Number(r.match(new RegExp(`<c r="${col}\\d+" s="(\\d+)"`))?.[1]);
+const borderOf = (f, s) => Number([...f['xl/styles.xml'].split('<cellXfs')[1].matchAll(/borderId="(\d+)"/g)][s][1]);
+
+test('All Employees: A→Z blocks, newest first, one total right after each employee, separators, no leaks', () => {
+  for (const [kind, bytes] of [['general', payrollWorkbook(report)], ['confidential', payPrepWorkbook(confidential)]]) {
+    writeFileSync(`/tmp/glow-grouped-${kind}.xlsx`, bytes);
+    const f = unzip(bytes), all = rows(sheet(f)).slice(1);
+    const blocks = [];
+    for (const r of all) {
+      const name = textOf(r, 'A');
+      if (!blocks.length || blocks.at(-1).closed) blocks.push({ name, sessions: [], closed: false });
+      const b = blocks.at(-1);
+      assert.equal(name, b.name, `${kind}: rows of one employee are consecutive`);
+      if (r.includes('Monthly Total')) { b.total = r; b.closed = true; } else b.sessions.push(r);
+    }
+    const names = blocks.map((b) => b.name);
+    assert.deepEqual(names, [...names].sort(new Intl.Collator(['he', 'en'], { sensitivity: 'base', numeric: true }).compare));
+    assert.equal(new Set(names).size, names.length, 'exactly one block and one Monthly Total per employee');
+    const perWorker = Object.fromEntries(report.workers.map((w) => [w.full_name, w]));
+    let count = 0;
+    for (const b of blocks) {
+      const dates = b.sessions.map((r) => value(r, 'B') + value(r, 'C'));
+      assert.deepEqual(dates, [...dates].sort((x, y) => y - x), 'newest first');
+      assert.equal(minutes(b.sessions.map((r) => value(r, 'E'))), perWorker[b.name].hours.verified);
+      assert.equal(Math.round(value(b.total, 'E') * DAY), perWorker[b.name].hours.verified, 'subtotal matches its own sessions');
+      assert.equal(borderOf(f, styleOf(b.sessions[0], 'A')), 2, 'first session row has the stronger top line');
+      for (const r of b.sessions.slice(1)) assert.equal(borderOf(f, styleOf(r, 'A')), 1);
+      assert.equal(borderOf(f, styleOf(b.total, 'A')), 3, 'separator under the Monthly Total');
+      assert.ok(b.total.includes('<b/>') || styleOf(b.total, 'A') % 15 === 6, 'bold light-gray total');
+      count += b.sessions.length;
+    }
+    const verifiedIds = report.workers.flatMap((w) => exportSessions(w).map((s) => s.id));
+    assert.equal(new Set(verifiedIds).size, verifiedIds.length);
+    assert.equal(count, verifiedIds.length, 'every verified session appears exactly once');
+    if (kind === 'general') assert.doesNotMatch(Object.values(f).join(''), /11777|ILS/);
+    else assert.equal(valueBy(sheet(f), blocks.find((b) => b.name === 'עובד א').total, 'Base Pay (ILS)'), 11777);
   }
 });
 

@@ -4,6 +4,7 @@ import { dateCell, clockCell, dur, row, tx, uniqueSheetName } from './payrollWor
 import { connecteamColumns } from './payrollWorkbookColumns.js';
 
 const allName = 'All Employees', reviewName = 'Payroll Review';
+const byName = new Intl.Collator(['he', 'en'], { sensitivity: 'base', numeric: true });
 const col = (key, title, width) => ({ key, title, width });
 const total = (v, style = S.totalText) => v == null ? { text: '', s: style } : typeof v === 'number' ? { v, s: style } : tx(v, style);
 function draftWorker(w, sessions) {
@@ -32,13 +33,25 @@ export function payrollSheets(report, confidential) {
       if (key === 'start' || key === 'end') return clockCell(v, values.date);
       return tx(v);
     }));
-    const data = people.flatMap((w) => w.sessions.map((s) => ({ s, w }))).sort((a, b) => newestFirst(a.s, b.s));
-    return { name, columns: cols.map((c) => c.width), printRows: 1, filterRows: data.length + 1, draft: (!confidential && report.payroll_ready === false) || people.some((w) => w.draft), rows: [
-      row(...cols.map((c) => tx(c.title, c.style || S.header))),
-      ...data.map(({ s, w }) => cells({ ...attendanceValues([s], s), employee: w.full_name })),
-      ...people.map((w) => cells({ ...attendanceValues(w.sessions), employee: w.full_name, date: 'Monthly Total',
-        ...w.pay?.cells, pay0: w.draft || (!confidential && report.payroll_ready === false) ? 'DRAFT' : w.pay?.status }, true)),
-    ] };
+    const session = (s, w) => cells({ ...attendanceValues([s], s), employee: w.full_name });
+    const subtotal = (w) => cells({ ...attendanceValues(w.sessions), employee: w.full_name, date: 'Monthly Total',
+      ...w.pay?.cells, pay0: w.draft || (!confidential && report.payroll_ready === false) ? 'DRAFT' : w.pay?.status }, true);
+    const draftSheet = (!confidential && report.payroll_ready === false) || people.some((w) => w.draft);
+    const header = row(...cols.map((c) => tx(c.title, c.style || S.header)));
+    if (!overview) {
+      const data = people.flatMap((w) => w.sessions.map((s) => ({ s, w }))).sort((a, b) => newestFirst(a.s, b.s));
+      return { name, columns: cols.map((c) => c.width), printRows: 1, filterRows: data.length + 1, draft: draftSheet,
+        rows: [header, ...data.map(({ s, w }) => session(s, w)), ...people.map(subtotal)] };
+    }
+    // All Employees: one uninterrupted block per employee (A→Z), sessions newest first, then that employee's Monthly Total.
+    // The name is repeated on every row so filtering or copying never loses identity; the filter covers whole blocks.
+    const rows = [header];
+    for (const w of [...people].sort((a, b) => byName.compare(a.full_name, b.full_name) || a.id.localeCompare(b.id))) {
+      const ss = [...w.sessions].sort(newestFirst);
+      ss.forEach((s, i) => rows.push({ ...session(s, w), band: i ? 'body' : 'first' }));
+      rows.push({ ...subtotal(w), band: ss.length ? 'total' : 'solo' });
+    }
+    return { name, columns: cols.map((c) => c.width), printRows: 1, filterRows: rows.length, draft: draftSheet, rows };
   };
   const used = new Set(report.worker_id ? [] : [allName.toLowerCase(), ...(confidential ? [reviewName.toLowerCase()] : [])]);
   const sheets = workers.map((w) => makeSheet(uniqueSheetName(w.full_name, used), [w], false));
