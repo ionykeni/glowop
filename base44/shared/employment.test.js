@@ -28,7 +28,7 @@ function entity(rows = []) {
 function client(user, { appUserId = 'app-user', employment = [] } = {}) {
   const reads = [];
   const entities = { InternalUser: { list: async () => [IONATHAN, SHAHAF, VERED, OTHER_ADMIN, WORKER_USER] },
-    WorkerProfile: entity([{ id: WORKER_ID, full_name: 'עובד בדיקה' }]), EmploymentArrangement: entity(employment), AttendanceLock: entity() };
+    WorkerProfile: entity([{ id: WORKER_ID, full_name: 'עובד בדיקה' }]), EmploymentArrangement: entity(employment), EmploymentArrangementChange: entity(), AttendanceLock: entity() };
   const proxy = new Proxy(entities, { get(t, k) { reads.push(k); return t[k]; } });
   return { reads, entities, auth: { me: async () => ({ id: appUserId, email: user.email, role: 'admin' }) }, asServiceRole: { entities: proxy } };
 }
@@ -52,7 +52,8 @@ test('only the two approved accounts pass; Vered, other admins and workers are d
 
 test('unauthorized callers get 403 before any salary record is read', async () => {
   for (const user of [VERED, OTHER_ADMIN, WORKER_USER]) {
-    for (const body of [{ action: 'summary' }, { action: 'history', worker_id: WORKER_ID }, { action: 'create', request_key: key(), arrangement: base }, { action: 'payroll', month: '2026-11' }]) {
+    for (const body of [{ action: 'summary' }, { action: 'history', worker_id: WORKER_ID }, { action: 'preview', worker_id: WORKER_ID, mode: 'UPDATE', arrangement: base },
+      { action: 'apply', worker_id: WORKER_ID, mode: 'CORRECT', arrangement_id: 'x', request_key: key(), arrangement: base }, { action: 'payroll', month: '2026-11' }]) {
       const db = client(user, { employment: [{ id: 'x', worker_profile_id: WORKER_ID, status: 'ACTIVE', effective_from: '2026-01-01', monthly_salary: 1 }] });
       assert.equal((await call(db, body)).status, 403);
       assert.ok(!db.reads.includes('EmploymentArrangement'));
@@ -62,35 +63,95 @@ test('unauthorized callers get 403 before any salary record is read', async () =
   assert.deepEqual((await call(client(IONATHAN), { action: 'access' })).body, { allowed: true });
 });
 
-test('salary changes append history, close the previous period and never overwrite amounts', async () => {
+// Preview then apply (the UI flow). Today in these tests is 2026-11-29 (Israel).
+const change = async (db, body, extra = {}) => {
+  const p = await call(db, { action: 'preview', worker_id: WORKER_ID, ...body });
+  if (p.status !== 200) return p;
+  return call(db, { action: 'apply', worker_id: WORKER_ID, request_key: key(), fingerprint: p.body.preview.fingerprint, ...body, ...extra });
+};
+const active = (db) => db.entities.EmploymentArrangement.rows.filter((a) => a.status === 'ACTIVE').sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+const ranges = (db) => active(db).map((a) => [a.effective_from, a.effective_through || null, a.monthly_salary]);
+const noOverlap = (db) => active(db).forEach((a, i, all) => i && assert.ok(a.effective_from > (all[i - 1].effective_through || '9999'), 'no overlapping active arrangements'));
+
+test('update today and schedule a future change: previous period is closed, amounts never overwritten', async () => {
   const db = client(SHAHAF);
-  const first = await call(db, { action: 'create', request_key: key(), arrangement: { ...base, effective_from: '2026-11-01' } });
-  assert.equal(first.status, 200);
-  const k = key();
-  const second = await call(db, { action: 'create', request_key: k, arrangement: { ...base, monthly_salary: 13000, effective_from: '2026-12-01' } });
-  assert.equal(second.status, 200);
-  assert.equal((await call(db, { action: 'create', request_key: k, arrangement: { ...base, effective_from: '2026-12-01' } })).body.arrangement.id, second.body.arrangement.id, 'idempotent');
-  const rows = db.entities.EmploymentArrangement.rows;
-  assert.equal(rows.length, 2);
-  assert.deepEqual([rows[0].monthly_salary, rows[0].effective_through, rows[0].period_closed_by_email], [12000, '2026-11-30', SHAHAF.email]);
-  assert.equal(rows[1].created_by_email, SHAHAF.email);
-  assert.equal((await call(db, { action: 'create', request_key: key(), arrangement: { ...base, effective_from: '2026-11-15' } })).status, 409, 'no overlap/insert before latest');
+  assert.equal((await change(db, { mode: 'UPDATE', arrangement: { ...base, effective_from: '2026-11-29' } })).status, 200);
+  assert.equal((await change(db, { mode: 'UPDATE', arrangement: { ...base, monthly_salary: 13000, effective_from: '2027-01-01' } })).status, 200);
+  assert.deepEqual(ranges(db), [['2026-11-29', '2026-12-31', 12000], ['2027-01-01', null, 13000]]);
+  assert.equal(active(db)[0].period_closed_by_email, SHAHAF.email);
   const history = await call(db, { action: 'history', worker_id: WORKER_ID });
   assert.deepEqual(history.body.arrangements.map((a) => a.monthly_salary), [13000, 12000]);
+  assert.equal(history.body.changes.length, 2);
+  assert.ok(!('plan_json' in history.body.changes[0]));
 });
 
-test('retroactive starts need explicit confirmation; only a future latest arrangement can be voided', async () => {
+test('correct an arrangement back to November 1 although a later arrangement exists; earlier periods preserved', async () => {
+  const db = client(IONATHAN, { employment: [
+    { id: 'oct', worker_profile_id: WORKER_ID, status: 'ACTIVE', ...base, monthly_salary: 11000, effective_from: '2026-10-01', effective_through: '2026-11-28' },
+    { id: 'nov29', worker_profile_id: WORKER_ID, status: 'ACTIVE', ...base, monthly_salary: 12000, effective_from: '2026-11-29' }] });
+  const body = { mode: 'CORRECT', arrangement_id: 'nov29', arrangement: { ...base, monthly_salary: 12500, effective_from: '2026-11-01' } };
+  const preview = await call(db, { action: 'preview', worker_id: WORKER_ID, ...body });
+  assert.equal(preview.body.preview.retroactive, true);
+  assert.deepEqual(preview.body.preview.impacts.map((i) => i.kind), ['CORRECTED', 'SHORTENED']);
+  const noConfirm = await change(db, body, { reason: 'טעות בתאריך' });
+  assert.deepEqual([noConfirm.status, noConfirm.body.code], [409, 'RETROACTIVE_CONFIRMATION_REQUIRED']);
+  const noReason = await change(db, body, { confirm_retroactive: true });
+  assert.deepEqual([noReason.status, noReason.body.code], [400, 'REASON_REQUIRED']);
+  assert.equal(db.entities.EmploymentArrangementChange.rows.length, 0, 'nothing written before confirmation');
+  const ok = await change(db, body, { confirm_retroactive: true, reason: 'טעות בתאריך' });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ranges(db), [['2026-10-01', '2026-10-31', 11000], ['2026-11-01', null, 12500]]);
+  noOverlap(db);
+  const replaced = db.entities.EmploymentArrangement.rows.find((a) => a.id === 'nov29');
+  assert.deepEqual([replaced.status, replaced.monthly_salary, replaced.void_reason], ['VOIDED', 12000, 'טעות בתאריך'], 'previous values kept');
+  const [log] = (await call(db, { action: 'history', worker_id: WORKER_ID })).body.changes;
+  assert.deepEqual([log.mode, log.editor_email, log.reason, log.retroactive, log.affected_from, log.effective_from], ['CORRECT', IONATHAN.email, 'טעות בתאריך', true, '2026-11-01', '2026-11-01']);
+  assert.ok(log.changed_at && log.applied_at);
+  assert.deepEqual(log.before.map((a) => [a.id, a.monthly_salary, a.effective_from, a.effective_through || null]).sort(), [['nov29', 12000, '2026-11-29', null], ['oct', 11000, '2026-10-01', '2026-11-28']]);
+  assert.ok(log.after.some((a) => a.status === 'ACTIVE' && a.monthly_salary === 12500));
+});
+
+test('update stops before the next period; moving a period inside another splits it; stale previews and replays are safe', async () => {
+  const db = client(SHAHAF, { employment: [
+    { id: 'a', worker_profile_id: WORKER_ID, status: 'ACTIVE', ...base, effective_from: '2026-09-01', effective_through: '2026-12-31' },
+    { id: 'b', worker_profile_id: WORKER_ID, status: 'ACTIVE', ...base, monthly_salary: 14000, effective_from: '2027-01-01' }] });
+  const body = { mode: 'CORRECT', arrangement_id: 'b', arrangement: { ...base, monthly_salary: 12800, effective_from: '2026-10-01', effective_through: '2026-10-31' } };
+  const p = await call(db, { action: 'preview', worker_id: WORKER_ID, ...body });
+  assert.equal((await call(db, { action: 'apply', worker_id: WORKER_ID, request_key: key(), fingerprint: 'stale', confirm_retroactive: true, reason: 'x', ...body })).body.code, 'PLAN_CHANGED');
+  // Update-from-a-date stops before the next existing period and splits the period it lands in.
+  const db2 = client(SHAHAF, { employment: db.entities.EmploymentArrangement.rows.map((r) => ({ ...r })) });
+  const upd = { mode: 'UPDATE', arrangement: { ...base, monthly_salary: 12600, effective_from: '2026-11-01' } };
+  const k = key(), pv = await call(db2, { action: 'preview', worker_id: WORKER_ID, ...upd });
+  assert.deepEqual(pv.body.preview.new_period, { from: '2026-11-01', through: '2026-12-31' });
+  const applyBody = { action: 'apply', worker_id: WORKER_ID, request_key: k, fingerprint: pv.body.preview.fingerprint, confirm_retroactive: true, reason: 'תיקון', ...upd };
+  assert.equal((await call(db2, applyBody)).status, 200);
+  assert.equal((await call(db2, applyBody)).status, 200, 'replay returns the same change');
+  assert.equal(db2.entities.EmploymentArrangementChange.rows.length, 1);
+  assert.deepEqual(ranges(db2), [['2026-09-01', '2026-10-31', 12000], ['2026-11-01', '2026-12-31', 12600], ['2027-01-01', null, 14000]]);
+  noOverlap(db2);
+  // Moving an arrangement into the middle of another period splits that period around it (before / corrected / after).
+  assert.deepEqual(p.body.preview.impacts.map((i) => i.kind), ['CORRECTED', 'SPLIT']);
+  assert.equal((await call(db, { action: 'apply', worker_id: WORKER_ID, request_key: key(), fingerprint: p.body.preview.fingerprint, confirm_retroactive: true, reason: 'x', ...body })).status, 200);
+  assert.deepEqual(ranges(db), [['2026-09-01', '2026-09-30', 12000], ['2026-10-01', '2026-10-31', 12800], ['2026-11-01', '2026-12-31', 12000]]);
+  noOverlap(db);
+});
+
+test('interrupted change is completed by the next call; future cancellation restores the previous period', async () => {
   const db = client(IONATHAN);
-  const retro = await call(db, { action: 'create', request_key: key(), arrangement: { ...base, effective_from: '2026-09-01' } });
-  assert.deepEqual([retro.status, retro.body.code], [409, 'RETROACTIVE_CONFIRMATION_REQUIRED']);
-  const current = await call(db, { action: 'create', request_key: key(), confirm_retroactive: true, arrangement: { ...base, effective_from: '2026-09-01' } });
-  const future = await call(db, { action: 'create', request_key: key(), arrangement: { ...base, effective_from: '2027-01-01' } });
-  assert.equal((await call(db, { action: 'void', worker_id: WORKER_ID, arrangement_id: current.body.arrangement.id })).status, 409);
-  assert.equal((await call(db, { action: 'void', worker_id: WORKER_ID, arrangement_id: future.body.arrangement.id })).status, 200);
-  const [prev, voided] = db.entities.EmploymentArrangement.rows;
-  assert.equal(prev.effective_through, null, 'previous open-ended period restored');
-  assert.equal(voided.status, 'VOIDED');
-  assert.equal(voided.monthly_salary, 12000, 'voided rows are kept for audit');
+  await change(db, { mode: 'UPDATE', arrangement: { ...base, effective_from: '2026-11-29' } });
+  const C = db.entities.EmploymentArrangementChange;
+  const update = C.update;
+  C.update = async () => { throw new Error('crash'); };
+  await assert.rejects(change(db, { mode: 'UPDATE', arrangement: { ...base, monthly_salary: 13000, effective_from: '2027-01-01' } }));
+  C.update = update;
+  assert.equal(C.rows.at(-1).state, 'PENDING');
+  const future = active(db).find((a) => a.effective_from === '2027-01-01');
+  assert.equal((await change(db, { mode: 'VOID', arrangement_id: future.id })).status, 200);
+  assert.ok(C.rows.every((c) => c.state === 'APPLIED'));
+  assert.deepEqual(ranges(db), [['2026-11-29', null, 12000]]);
+  const cur = active(db)[0];
+  const retro = await change(db, { mode: 'VOID', arrangement_id: cur.id });
+  assert.equal(retro.status, 200, 'started arrangement can be cancelled only with confirmation; here it starts today');
 });
 
 test('validation keeps only fields of the chosen type; global overtime never implies an exemption', () => {

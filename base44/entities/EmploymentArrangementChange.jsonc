@@ -1,0 +1,128 @@
+{
+  "name": "EmploymentArrangementChange",
+  "type": "object",
+  "description": "Confidential audit log of every change to a worker's employment arrangements (update from a date, correction of an existing arrangement, cancellation). Holds before/after snapshots including wages; backend-only.",
+  "properties": {
+    "worker_profile_id": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "UPDATE",
+        "CORRECT",
+        "VOID"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow",
+        "gray"
+      ],
+      "description": "UPDATE = new conditions from a date; CORRECT = fix an existing arrangement; VOID = cancel an arrangement"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "APPLIED"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ],
+      "default": "PENDING"
+    },
+    "request_key": {
+      "type": "string",
+      "description": "Client UUID (idempotency)"
+    },
+    "target_arrangement_id": {
+      "type": "string"
+    },
+    "created_arrangement_id": {
+      "type": "string"
+    },
+    "effective_from": {
+      "type": "string",
+      "format": "date"
+    },
+    "effective_through": {
+      "type": "string",
+      "format": "date"
+    },
+    "affected_from": {
+      "type": "string",
+      "format": "date",
+      "description": "Earliest date whose conditions changed"
+    },
+    "affected_through": {
+      "type": "string",
+      "format": "date",
+      "description": "Latest date whose conditions changed; empty = open-ended"
+    },
+    "retroactive": {
+      "type": "boolean",
+      "default": false
+    },
+    "reason": {
+      "type": "string"
+    },
+    "plan_json": {
+      "type": "string",
+      "description": "Exact writes of this change (replayed if interrupted)"
+    },
+    "before_json": {
+      "type": "string",
+      "description": "Affected arrangements before the change"
+    },
+    "after_json": {
+      "type": "string",
+      "description": "Affected and created arrangements after the change"
+    },
+    "editor_internal_user_id": {
+      "type": "string"
+    },
+    "editor_email": {
+      "type": "string"
+    },
+    "editor_name": {
+      "type": "string"
+    },
+    "changed_at": {
+      "type": "string"
+    },
+    "applied_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "worker_profile_id",
+    "mode",
+    "state",
+    "request_key",
+    "editor_internal_user_id",
+    "changed_at"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    }
+  }
+}

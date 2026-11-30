@@ -32,6 +32,11 @@ export function useEmploymentMutation() {
   return useMutation({ mutationFn: call, onSuccess: () => qc.invalidateQueries({ queryKey: ["employment"] }) });
 }
 
+// Read-only check of an arrangement change (nothing is saved, so no cache invalidation).
+export function useEmploymentPreview() {
+  return useMutation({ mutationFn: (payload) => call({ ...payload, action: "preview" }).then((r) => r.preview) });
+}
+
 export function useWorkerProfiles(enabled) {
   return useQuery({ queryKey: ["workerManagement"], queryFn: async () => (await invokeWorkforce("manageWorkerProfiles", { action: "list" })).workers, enabled: !!enabled });
 }

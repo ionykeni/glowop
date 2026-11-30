@@ -9,6 +9,7 @@ import PeriodNav from "@/components/attendance/PeriodNav";
 import { WorkerSelect } from "@/components/attendance/ManagerFilters";
 import { PAYROLL_LEGAL } from "@/components/attendance/payrollPresentation";
 import PayPrepRow, { LEGAL_COLS } from "./PayPrepRow";
+import PayrollCorrectionsNotice from "./PayrollCorrectionsNotice";
 import { PAY_NOTICE, money } from "./payPrepLabels";
 import { payPrepWorkbook, payPrepXlsxName } from "./payPrepXlsx";
 
@@ -31,6 +32,7 @@ export default function PayrollPrep({ workers }) {
         </div>
         <p className="text-xs text-muted-foreground">שעות מוצגות כ־HH:mm ומתחת כשעות עשרוניות (01:30 = 1.50). תעריפי 125%/150%/175%/200% הם מכפילי שכר, לא המרת זמן. כל עובד מחושב לפי ההסדר שבתוקף בכל יום.</p>
       </div>
+      {q.data && <PayrollCorrectionsNotice corrections={q.data.corrections} workers={q.data.report.workers} generatedAt={q.data.report.generated_at} />}
       {q.isPending ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
         : q.isError ? <p role="alert" className="text-sm text-destructive">{q.error.message}</p>
         : !q.data.pay.length ? <p className="py-10 text-center text-sm text-muted-foreground">אין נתוני נוכחות או תנאי העסקה לחודש זה.</p>

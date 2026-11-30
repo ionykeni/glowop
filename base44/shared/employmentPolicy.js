@@ -66,30 +66,7 @@ function validateNight(a) {
 export const configStatus = (a) => (!a.weekly_rest_day || [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status]
   .includes('REQUIRES_REVIEW')) ? 'REQUIRES_REVIEW' : 'COMPLETE';
 const covers = (a, date) => a.effective_from <= date && (!a.effective_through || a.effective_through >= date);
-const latestOf = (rows) => [...rows].sort((x, y) => y.effective_from.localeCompare(x.effective_from))[0] || null;
-
-// New arrangements only append history: they must start after the latest one, which is closed the day before.
-export function planNewArrangement({ existing, input, today, confirmRetroactive }) {
-  const active = existing.filter((a) => a.status !== 'VOIDED');
-  const latest = latestOf(active);
-  if (latest && input.effective_from <= latest.effective_from) return fail(`תאריך התחילה חייב להיות אחרי תחילת ההסדר האחרון (${latest.effective_from}). היסטוריה קיימת אינה נדרסת.`, 409);
-  const overlapping = active.filter((a) => !a.effective_through || a.effective_through >= input.effective_from);
-  if (overlapping.some((a) => a.id !== latest.id)) return fail('נמצאו הסדרים חופפים קיימים. יש לפנות לבדיקה לפני שמירה.', 409);
-  if (input.effective_from < `${today.slice(0, 7)}-01` && confirmRetroactive !== true) {
-    return { ...fail('תאריך התחילה קודם לחודש הנוכחי. יש לאשר במפורש שינוי רטרואקטיבי.', 409), code: 'RETROACTIVE_CONFIRMATION_REQUIRED' };
-  }
-  const close = overlapping.length ? { id: latest.id, effective_through: addDays(input.effective_from, -1), previous_through: latest.effective_through || null } : null;
-  return { close };
-}
-
-// Only the latest, not-yet-effective arrangement can be voided; the previous period end is restored.
-export function planVoid({ existing, target, today }) {
-  const active = existing.filter((a) => a.status !== 'VOIDED');
-  if (!target || target.status === 'VOIDED') return fail('ההסדר לא נמצא או כבר בוטל', 404);
-  if (latestOf(active)?.id !== target.id || target.effective_from <= today) return fail('ניתן לבטל רק את ההסדר האחרון לפני שנכנס לתוקף', 409);
-  const previous = active.find((a) => a.id === target.replaced_arrangement_id);
-  return { restore: previous ? { id: previous.id, effective_through: target.replaced_previous_through || null } : null };
-}
+// Effective-period changes (update / correct / cancel) are planned in employmentReconcile.js.
 
 // Non-sensitive current view for the employee list (no wage amounts).
 export function summarizeCurrent(rows, today) {

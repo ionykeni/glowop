@@ -197,6 +197,21 @@ test('historical effective-dated wages: each day priced at the wage in effect th
   assert.equal(p.complete, true);
 });
 
+test('retroactive update from Nov 1 before a later arrangement: each date is priced at the wage in effect after the change', async () => {
+  const { planChange } = await import('./employmentReconcile.js');
+  const days = { '2026-11-08': 480, '2026-11-29': 480 };
+  const w = worker([rec('a', '2026-11-08', '08:00', '16:00'), rec('b', '2026-11-29', '08:00', '16:00')], { arrangements: [reviewed(days)] });
+  const existing = [hourly({ id: 'old', effective_through: '2026-10-31' }), emp('nov29', { compensation_type: 'HOURLY', hourly_wage: 50, effective_from: '2026-11-29' })];
+  existing[0].effective_from = '2026-10-01';
+  // Before the correction, Nov 8 has no arrangement and stays unpriced.
+  assert.ok(pay(w, existing).flags.includes('NO_ARRANGEMENT'));
+  const { plan } = planChange({ existing, mode: 'UPDATE', input: { worker_profile_id: W, ...settled, compensation_type: 'HOURLY', hourly_wage: 45, effective_from: '2026-11-01' }, today: '2026-11-30' });
+  const rows = [...existing.map((a) => (plan.voids.includes(a.id) ? { ...a, status: 'VOIDED' } : a)), ...plan.creates.map((r, i) => ({ id: `n${i}`, status: 'ACTIVE', ...r }))];
+  const p = pay(w, rows);
+  assert.deepEqual(p.lines.map((l) => [l.effective_from, l.base_pay]).sort(), [['2026-11-01', 8 * 45], ['2026-11-29', 8 * 50]]);
+  assert.equal(p.total_pay, 8 * 45 + 8 * 50);
+});
+
 test('a current month does not produce a final payable amount even for priced hours', () => {
   const w = worker([rec('a', '2026-11-08', '08:00', '16:00')], { arrangements: [reviewed({ '2026-11-08': 480 })] });
   const p = preparePay(w, [hourly()], payrollRange('2026-11'), 'OPERATIONS', new Date('2026-11-30T16:00:00Z'));

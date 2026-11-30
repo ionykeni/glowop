@@ -31,6 +31,15 @@ export const CONFIG_STATUS_LABELS = {
   PARTIAL: "כיסוי חלקי בחודש",
   MISSING: "לא הוגדר",
 };
+export const CHANGE_MODE_LABELS = { UPDATE: "עדכון תנאים", CORRECT: "תיקון הסדר קיים", VOID: "ביטול הסדר" };
+export const IMPACT_LABELS = {
+  CORRECTED: "ההסדר מתוקן",
+  REPLACED: "יוחלף בתנאים החדשים",
+  SHORTENED: "תקופתו תקוצר",
+  SPLIT: "יפוצל סביב התקופה החדשה",
+  CANCELLED: "יבוטל",
+  EXTENDED: "יחזור לתקופתו הקודמת",
+};
 export const compensationText = (employment) => {
   if (!employment?.compensation_types?.length) return CONFIG_STATUS_LABELS.MISSING;
   const types = employment.compensation_types.map((t) => COMPENSATION_LABELS[t] || t).join(" / ");
