@@ -81,15 +81,26 @@ test('monthly overtime needs a configured divisor (never a hardcoded 182)', () =
   assert.ok(Math.abs(p.premium_pay - (2 * 50 * 1.25 + 1 * 50 * 1.5)) < 1e-9);
 });
 
-test('night allowance: counted once per overnight session only under a reviewed rule', () => {
-  const w = worker([rec('n', '2026-11-10', '20:00', '06:00'), rec('d', '2026-11-11', '09:00', '13:00')]);
+test('konan: only manager-designated duties count; ordinary night work earns no allowance', () => {
   const base = { compensation_type: 'HOURLY', hourly_wage: 40, night_shift_allowance: 250 };
-  const unreviewed = pay(w, [emp('e1', { ...base, night_rule_review_status: 'REQUIRES_REVIEW' })]);
-  assert.equal(unreviewed.night_shifts, null);
-  assert.ok(unreviewed.flags.includes('NIGHT_RULE'));
-  const p = pay(w, [emp('e1', { ...base, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED', night_rule_start: '22:00', night_rule_end: '06:00', night_rule_min_minutes: 240 })]);
-  assert.equal(p.night_shifts, 1);
-  assert.equal(p.night_allowance, 250);
+  const plain = pay(worker([rec('n', '2026-11-10', '20:00', '06:00')]), [emp('e1', base)]);
+  assert.equal(plain.night_shifts, 0);
+  assert.equal(plain.night_allowance, 0);
+  const one = pay(worker([rec('n', '2026-11-10', '20:00', '06:00', { konan_duty: true }), rec('d', '2026-11-11', '09:00', '13:00')]), [emp('e1', base)]);
+  assert.equal(one.night_shifts, 1);
+  assert.equal(one.night_allowance, 250);
+});
+
+test('konan: six duties × 250 = 1,500; several sessions in one duty count once; unverified duty not counted', () => {
+  const base = { compensation_type: 'HOURLY', hourly_wage: 40, night_shift_allowance: 250 };
+  const six = ['02', '04', '06', '09', '12', '15'].map((d) => rec(`k${d}`, `2026-11-${d}`, '21:00', '07:00', { konan_duty: true }));
+  const p = pay(worker([...six, rec('k15b', '2026-11-15', '18:00', '20:00', { konan_duty: true }),
+    rec('pending', '2026-11-20', '21:00', '07:00', { konan_duty: true, status: 'AUTO_CLOSED', needs_review: true })]), [emp('e1', base)]);
+  assert.equal(p.night_shifts, 6);
+  assert.equal(p.night_allowance, 1500);
+  const noRate = pay(worker(six), [emp('e1', { compensation_type: 'HOURLY', hourly_wage: 40 })]);
+  assert.equal(noRate.night_allowance, 0);
+  assert.ok(noRate.flags.includes('KONAN_RATE'));
 });
 
 test('unverified attendance or missing arrangement keeps results non-final', () => {
@@ -98,16 +109,16 @@ test('unverified attendance or missing arrangement keeps results non-final', () 
   assert.ok(pay(worker([rec('a', '2026-11-08', '08:00', '16:00')]), []).flags.includes('NO_ARRANGEMENT'));
 });
 
-test('simplified form: empty advanced settings are stored as requires-review, night rule validated', () => {
+test('simplified form: empty advanced settings are stored as requires-review; konan rate needs no time window', () => {
   const v = validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600 });
   assert.equal(v.value.legal_framework, 'REQUIRES_REVIEW');
   assert.equal(v.value.workweek_days, undefined);
   assert.equal(configStatus(v.value), 'REQUIRES_REVIEW');
-  assert.ok(validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600,
-    night_shift_allowance: 250, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED' }).error);
-  const n = validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600, night_shift_allowance: 250,
-    night_rule_start: '22:00', night_rule_end: '06:00', night_rule_min_minutes: 240, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED', review_reference: 'חוזה' });
+  assert.ok(validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600, night_shift_allowance: -1 }).error);
+  const n = validateArrangement({ worker_profile_id: W, effective_from: '2026-12-01', compensation_type: 'DAILY', daily_wage: 600, night_shift_allowance: 250, night_rule_start: '22:00' });
   assert.equal(n.value.night_shift_allowance, 250);
+  assert.equal(n.value.night_rule_start, undefined);
+  assert.equal(configStatus({ ...settled, night_shift_allowance: 250 }), 'COMPLETE');
 });
 
 // ── V2 safety review ─────────────────────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@ import { resolveAttendanceCaller, attendanceLockKey } from '../../shared/attenda
 import { pmJson as json, pmError, pmResult } from '../../shared/preventiveMaintenanceAuth.js';
 import { withLeaseLock } from '../../shared/leaseLock.js';
 import { isRequestId, isId } from '../../shared/attendancePolicy.js';
-import { saveCorrection, voidRecord, resolveAutoClose } from '../../shared/attendanceCorrection.js';
+import { saveCorrection, voidRecord, resolveAutoClose, setKonan } from '../../shared/attendanceCorrection.js';
 import { submitRequest, cancelRequest, approveRequest, rejectRequest } from '../../shared/attendanceRequests.js';
 
 const getOr404 = (entity, id) => entity.get(id).catch((e) => (e?.status === 404 ? null : Promise.reject(e)));
@@ -18,7 +18,7 @@ export default async function(req) {
     if (caller.error) return caller.error;
     const body = await req.json().catch(() => ({}));
     const db = base44.asServiceRole.entities;
-    if (!['save', 'void', 'resolve_auto_close', ...DECISIONS].includes(body.action)) return json({ error: 'פעולה לא מוכרת' }, 400);
+    if (!['save', 'void', 'resolve_auto_close', 'set_konan', ...DECISIONS].includes(body.action)) return json({ error: 'פעולה לא מוכרת' }, 400);
     if (!isRequestId(body.request_id)) return json({ error: 'מזהה בקשה חסר או לא תקין' }, 400);
     const now = new Date();
 
@@ -30,6 +30,16 @@ export default async function(req) {
       if (!rec) return json({ error: 'הרשומה לא נמצאה' }, 404);
       const args = { recordId: rec.id, mode: body.mode, endTime: body.end_time, reason: body.reason, requestId: body.request_id, now };
       return pmResult(await withLeaseLock(db, 'AttendanceLock', attendanceLockKey(rec.worker_profile_id), () => resolveAutoClose(db, caller, args)));
+    }
+
+    // כוננות designation: authorized attendance managers only, audited, never changes times.
+    if (body.action === 'set_konan') {
+      if (!caller.access.isManager) return json({ error: 'זמין למנהלים בלבד' }, 403);
+      if (!isId(body.record_id) || typeof body.konan !== 'boolean') return json({ error: 'בקשה לא תקינה' }, 400);
+      const rec = await getOr404(db.AttendanceRecord, body.record_id);
+      if (!rec) return json({ error: 'הרשומה לא נמצאה' }, 404);
+      const args = { recordId: rec.id, konan: body.konan, note: body.note || '', requestId: body.request_id, now };
+      return pmResult(await withLeaseLock(db, 'AttendanceLock', attendanceLockKey(rec.worker_profile_id), () => setKonan(db, caller, args)));
     }
 
     if (DECISIONS.includes(body.action)) {

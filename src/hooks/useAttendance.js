@@ -29,8 +29,8 @@ export function useCorrection() {
   const { toast } = useToast();
   return useMutation({
     mutationFn: (payload) => invokeWorkforce("correctAttendance", { ...payload, request_id: crypto.randomUUID() }),
-    onSuccess: (res) => toast({ title: res?.pending ? "הבקשה נשלחה לאישור מנהל" : "השעות נשמרו" }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["attendance"] }),
+    onSuccess: (res, payload) => toast({ title: payload.action === "set_konan" ? "סימון הכוננות עודכן" : res?.pending ? "הבקשה נשלחה לאישור מנהל" : "השעות נשמרו" }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ["attendance"] }); qc.invalidateQueries({ queryKey: ["employment"] }); },
   });
 }
 

@@ -119,6 +119,17 @@
     "manual_request_id": {
       "type": "string",
       "description": "Idempotency key of a manually added record"
+    },
+    "konan_duty": {
+      "type": "boolean",
+      "default": false,
+      "description": "Manager-designated \u05db\u05d5\u05e0\u05e0\u05d5\u05ea (on-call overnight duty). Never inferred from clock times. Audited via AttendanceCorrection SET_KONAN / UNSET_KONAN."
+    },
+    "konan_marked_at": {
+      "type": "string"
+    },
+    "konan_marked_by_name": {
+      "type": "string"
     }
   },
   "required": [

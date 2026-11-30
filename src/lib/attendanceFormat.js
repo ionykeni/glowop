@@ -67,4 +67,6 @@ export const CHANGE_LABELS = {
   RESOLVE_AUTO_CLOSE: "תיקון סגירה אוטומטית",
   CONFIRM: "אישור השעות",
   VOID: "ביטול רשומה",
+  SET_KONAN: "סומן ככוננות",
+  UNSET_KONAN: "הוסר סימון כוננות",
 };

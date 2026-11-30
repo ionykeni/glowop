@@ -17,7 +17,9 @@
         "EDIT_TIMES",
         "RESOLVE_AUTO_CLOSE",
         "CONFIRM",
-        "VOID"
+        "VOID",
+        "SET_KONAN",
+        "UNSET_KONAN"
       ],
       "enumColors": [
         "purple",
@@ -26,8 +28,11 @@
         "blue",
         "red",
         "green",
+        "gray",
+        "yellow",
         "gray"
-      ]
+      ],
+      "description": "SET_KONAN / UNSET_KONAN only change the \u05db\u05d5\u05e0\u05e0\u05d5\u05ea designation; times are untouched"
     },
     "original_start_at": {
       "type": "string"

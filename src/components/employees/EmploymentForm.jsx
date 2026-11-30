@@ -12,9 +12,9 @@ import NightAllowanceFields from "./NightAllowanceFields";
 import AdvancedFields from "./AdvancedFields";
 
 const FIELDS = ["compensation_type", "hourly_wage", "daily_wage", "daily_work_definition", "monthly_salary", "monthly_hours_divisor", "global_overtime_amount",
-  "global_overtime_review_status", "night_shift_allowance", "night_rule_start", "night_rule_end", "night_rule_min_minutes", "night_rule_review_status",
+  "global_overtime_review_status", "night_shift_allowance",
   "workweek_days", "weekly_rest_day", "holiday_calendar", "legal_framework", "overtime_review_status", "review_reference", "notes"];
-const NUMERIC = ["hourly_wage", "daily_wage", "monthly_salary", "monthly_hours_divisor", "global_overtime_amount", "night_shift_allowance", "night_rule_min_minutes", "workweek_days"];
+const NUMERIC = ["hourly_wage", "daily_wage", "monthly_salary", "monthly_hours_divisor", "global_overtime_amount", "night_shift_allowance", "workweek_days"];
 // "Requires review" values are shown as empty so the manager sees what still needs a decision.
 const initial = (base) => ({ effective_from: "", effective_through: "",
   ...Object.fromEntries(FIELDS.map((k) => [k, base?.[k] == null || base[k] === "REQUIRES_REVIEW" ? "" : String(base[k])])) });

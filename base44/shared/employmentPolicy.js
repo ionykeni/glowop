@@ -50,30 +50,21 @@ export function validateArrangement(input) {
   const night = validateNight(a);
   if (night.error) return night;
   Object.assign(out, night.value);
-  const needsReference = out.legal_framework === 'IL_SECTOR_AGREEMENT_OR_EXTENSION_ORDER' || out.night_rule_review_status === 'DOCUMENTED_AND_REVIEWED'
-    || out.overtime_review_status === 'DOCUMENTED_ARRANGEMENT_REVIEWED' || out.global_overtime_review_status === 'DOCUMENTED_AND_REVIEWED';
+  const needsReference = out.legal_framework === 'IL_SECTOR_AGREEMENT_OR_EXTENSION_ORDER' || out.overtime_review_status === 'DOCUMENTED_ARRANGEMENT_REVIEWED' || out.global_overtime_review_status === 'DOCUMENTED_AND_REVIEWED';
   if (needsReference && !out.review_reference) return fail('נדרשת הפניה למסמך או לבדיקה שאושרה');
   return { value: out };
 }
 
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
-// Optional contractual night-shift allowance: a fixed NIS amount per qualifying shift. Nothing is counted
-// unless the qualification window and minimum minutes are configured AND marked as documented and reviewed.
+// Optional fixed כוננות (Konan) allowance per confirmed on-call duty. Duties are designated by a manager on the
+// attendance record; no time window or minimum minutes apply. Stored in night_shift_allowance (existing field).
 function validateNight(a) {
   if (a.night_shift_allowance == null || a.night_shift_allowance === '') return { value: {} };
-  if (!money(a.night_shift_allowance, 5000)) return fail('יש להזין תוספת לילה תקינה בש״ח');
-  const value = { night_shift_allowance: a.night_shift_allowance, night_rule_review_status: GLOBAL_REVIEW.includes(a.night_rule_review_status) ? a.night_rule_review_status : 'REQUIRES_REVIEW' };
-  const hasWindow = a.night_rule_start || a.night_rule_end || a.night_rule_min_minutes;
-  if (hasWindow) {
-    if (!HHMM.test(a.night_rule_start || '') || !HHMM.test(a.night_rule_end || '') || a.night_rule_start === a.night_rule_end) return fail('יש להזין חלון שעות לילה תקין (HH:mm)');
-    if (!Number.isInteger(a.night_rule_min_minutes) || a.night_rule_min_minutes < 1 || a.night_rule_min_minutes > 720) return fail('יש להזין מינימום דקות בחלון הלילה (1–720)');
-    Object.assign(value, { night_rule_start: a.night_rule_start, night_rule_end: a.night_rule_end, night_rule_min_minutes: a.night_rule_min_minutes });
-  } else if (value.night_rule_review_status === 'DOCUMENTED_AND_REVIEWED') return fail('לא ניתן לסמן כלל לילה כנבדק בלי חלון שעות ומינימום דקות');
-  return { value };
+  if (!money(a.night_shift_allowance, 5000)) return fail('יש להזין תוספת כוננות תקינה בש״ח');
+  return { value: { night_shift_allowance: a.night_shift_allowance } };
 }
 
-export const configStatus = (a) => (!a.weekly_rest_day || [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status,
-  a.night_shift_allowance ? a.night_rule_review_status : null].includes('REQUIRES_REVIEW')) ? 'REQUIRES_REVIEW' : 'COMPLETE';
+export const configStatus = (a) => (!a.weekly_rest_day || [a.holiday_calendar, a.legal_framework, a.overtime_review_status, a.global_overtime_review_status]
+  .includes('REQUIRES_REVIEW')) ? 'REQUIRES_REVIEW' : 'COMPLETE';
 const covers = (a, date) => a.effective_from <= date && (!a.effective_through || a.effective_through >= date);
 const latestOf = (rows) => [...rows].sort((x, y) => y.effective_from.localeCompare(x.effective_from))[0] || null;
 

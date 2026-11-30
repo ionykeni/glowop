@@ -22,7 +22,7 @@ export default function PayrollWorker({ worker, month }) {
     {worker.export_indicator_review && <details className="rounded-xl bg-cream-deep/65 px-4 py-2.5 text-xs">
       <summary className="cursor-pointer font-semibold">בירור זכאות לתוספות חוזיות</summary>
       {!!worker.export_indicator_review.yomit.length && <p className="mt-2">YOMIT: לא הוגדר כלל מאומת לקביעת יום מזכה ({worker.export_indicator_review.yomit.map(fmtDay).join(", ")}).</p>}
-      {!!worker.export_indicator_review.night.length && <p className="mt-2">NIGHT: יש לבדוק את כלל תוספת הלילה או חפיפת הרשומות ({worker.export_indicator_review.night.map(fmtDay).join(", ")}).</p>}
+
     </details>}
     {worker.days.length > 0 && <PayrollDailyTable days={worker.days} />}
     {worker.pending.length > 0 && <PayrollPendingTable requests={worker.pending} />}

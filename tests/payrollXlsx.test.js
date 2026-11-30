@@ -125,14 +125,15 @@ test('month-boundary session keeps the true date and clocks, while counting only
 test('reviewed classifications and contractual NIGHT flow into numeric columns without exposing rates', () => {
   const reviewed = { worker_profile_id: 'w1', effective_from: '2026-11-01', effective_through: '2026-11-30', review_reference: 'Synthetic', rule: 'IL_SECTION_16_SUN_SAT', inputs_verified: true, weekly_regular_minutes: 2520,
     daily_limits: ['15','16'].map((d) => ({ date: `2026-11-${d}`, regular_minutes: 360 })), special_windows: [{ kind: 'weekly_rest', start_at: '2026-11-16T14:00:00Z', end_at: '2026-11-16T22:00:00Z' }] };
-  const w = buildPayrollHoursReport({ records: [rec('o', 'w1', '15T09:00:00', '15T18:00:00'), rec('rest', 'w1', '16T09:00:00', '16T18:00:00')], requests: [], arrangements: [reviewed], profiles: profiles.slice(0, 1), range, now: Date.parse(generated_at) }).workers[0];
-  attachPayrollExportIndicators([w], [{ worker_profile_id: 'w1', effective_from: '2026-11-01', compensation_type: 'DAILY', daily_wage: 605.23, night_shift_allowance: 253.21, night_rule_start: '17:00', night_rule_end: '21:00', night_rule_min_minutes: 120, night_rule_review_status: 'DOCUMENTED_AND_REVIEWED' }], range);
+  const w = buildPayrollHoursReport({ records: [rec('o', 'w1', '15T09:00:00', '15T18:00:00'), rec('rest', 'w1', '16T09:00:00', '16T18:00:00', { konan_duty: true })], requests: [], arrangements: [reviewed], profiles: profiles.slice(0, 1), range, now: Date.parse(generated_at) }).workers[0];
+  attachPayrollExportIndicators([w], [{ worker_profile_id: 'w1', effective_from: '2026-11-01', compensation_type: 'DAILY', daily_wage: 605.23, night_shift_allowance: 253.21 }], range);
   const xml = sheet(unzip(payrollWorkbook({ ...report, worker_id: 'w1', workers: [w] })));
   const [, rest, ordinary] = rows(xml);
   for (const [r, title, h] of [[rest, 'Overtime x1.75', 2], [rest, 'Overtime x2.0', 1], [ordinary, 'Overtime x1.25', 2], [ordinary, 'Overtime x1.5', 1], [rest, 'Weekly Rest x1.5', 1]]) assert.equal(valueBy(xml, r, title) * 24, h);
   assert.equal(valueBy(xml, rest, 'SHABBAT'), 1);
   assert.equal(valueBy(xml, ordinary, 'SHABBAT'), 0);
   assert.equal(valueBy(xml, rest, 'NIGHT'), 1);
+  assert.equal(valueBy(xml, ordinary, 'NIGHT'), 0);
   assert.equal(valueBy(xml, rest, 'YOMIT'), null);
   assert.equal(valueBy(xml, rest, 'Total Paid Hours'), null);
   assert.doesNotMatch(JSON.stringify(w), /605\.23|253\.21/);
@@ -149,6 +150,18 @@ test('salary never enters general workbook; confidential estimates and exception
   assert.match(sheet(c, 5), /Affected Hours/);
   const one = payPrepWorkbook({ ...confidential, report: { ...report, worker_id: 'w1', workers: report.workers.filter((w) => w.id === 'w1') } });
   assert.equal(Object.keys(unzip(one)).filter((k) => k.startsWith('xl/worksheets/')).length, 1);
+});
+
+test('NIGHT reconciles with confirmed konan duties: two sessions in one duty give 1, subtotal equals duties', () => {
+  const recs = [rec('k1', 'w1', '03T19:00:00', '03T23:00:00', { konan_duty: true }), rec('k1b', 'w1', '04T01:00:00', '04T04:00:00', { konan_duty: true }),
+    rec('k2', 'w1', '05T19:00:00', '06T04:00:00', { konan_duty: true }), rec('n', 'w1', '07T19:00:00', '08T04:00:00')];
+  const w = buildPayrollHoursReport({ records: recs, requests: [], arrangements: [], profiles: profiles.slice(0, 1), range, now: Date.parse(generated_at) }).workers[0];
+  attachPayrollExportIndicators([w], [], range);
+  const xml = sheet(unzip(payrollWorkbook({ ...report, worker_id: 'w1', workers: [w] })));
+  const all = rows(xml), sessions = all.slice(1, -1);
+  assert.equal(sessions.reduce((n, r) => n + valueBy(xml, r, 'NIGHT'), 0), 2);
+  assert.equal(valueBy(xml, all.at(-1), 'NIGHT'), 2);
+  assert.equal(preparePay(w, [{ id: 'a', status: 'ACTIVE', worker_profile_id: 'w1', effective_from: '2026-10-01', compensation_type: 'HOURLY', hourly_wage: 40, night_shift_allowance: 250 }], range, 'OPERATIONS').night_allowance, 500);
 });
 
 test('one employee means one sheet and names remain valid and unique', () => {

@@ -19,6 +19,7 @@ export const PAY_FLAGS = {
   MONTHLY_REST: "עבודה במנוחה לעובד חודשי – התוספת לא חושבה",
   GLOBAL_OVERTIME: "רכיב גלובלי – שעות נוספות לא תומחרו בנפרד",
   NIGHT_RULE: "הוגדרה תוספת לילה ללא כלל זכאות שנבדק – משמרות לילה לא נספרו",
+  KONAN_RATE: "סומנו כוננויות אך לא הוגדרה תוספת כוננות בתנאי ההעסקה – התוספת לא חושבה",
 };
 // "Not priced" entries: what is missing plus the affected hours (HH:mm), so the gap is visible next to the estimate.
 export const unpricedText = (list) => list.map((u) => (u.ms ? `${PAY_FLAGS[u.code] || u.code} (${duration(u.ms)})` : PAY_FLAGS[u.code] || u.code)).join(" | ");

@@ -24,7 +24,7 @@ export default function AuditTrail({ recordId }) {
           <p className="text-muted-foreground">
             {c.from_request ? `לפי בקשת ${c.requested_by_name} · אושר ע״י ${c.corrected_by_name}` : `${c.corrected_by_name}${c.by_manager ? " (מנהל)" : ""}`} · {fmtDateTime(c.corrected_at)}
           </p>
-          {c.change_type !== "CREATE_MANUAL" && c.change_type !== "VOID" && (
+          {!["CREATE_MANUAL", "VOID", "SET_KONAN", "UNSET_KONAN"].includes(c.change_type) && (
             <p dir="ltr" className="text-end tabular-nums">{span(c.original_start_at, c.original_end_at)} ← {span(c.corrected_start_at, c.corrected_end_at)}</p>
           )}
           {c.change_type === "CREATE_MANUAL" && <p dir="ltr" className="text-end tabular-nums">{span(c.corrected_start_at, c.corrected_end_at)}</p>}

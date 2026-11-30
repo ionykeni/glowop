@@ -189,6 +189,34 @@ export async function resolveAutoClose(db, caller, { recordId, mode, endTime, re
   return applyEdit(db, caller, rec, { start_at: rec.effective_start_at, end_at: endAt, note: note || 'אושרו 13 שעות עבודה' }, requestId, now);
 }
 
+// כוננות (Konan): an explicit manager designation on a finished record, never inferred from clock times.
+// Audit row first, then the flag; times and approval status are untouched. Retrying the same key finishes once.
+export async function setKonan(db, caller, { recordId, konan, note = '', requestId, now = new Date() }) {
+  const denied = managerOnly(caller);
+  if (denied) return denied;
+  const type = konan ? 'SET_KONAN' : 'UNSET_KONAN';
+  let corr = await findCorrection(db, requestId);
+  if (corr && (corr.corrected_by_internal_user_id !== caller.internalUser.id || corr.change_type !== type || corr.attendance_record_id !== recordId)) return bad(409, 'מזהה בקשה כבר בשימוש');
+  const rec = await db.AttendanceRecord.get(recordId);
+  if (!corr) {
+    if (rec.status === 'ACTIVE' || rec.status === 'VOIDED') return bad(409, 'ניתן לסמן כוננות רק במשמרת שהסתיימה');
+    if (!!rec.konan_duty === konan) return bad(409, konan ? 'המשמרת כבר מסומנת ככוננות' : 'המשמרת אינה מסומנת ככוננות');
+    const text = String(note ?? '').trim();
+    if (text.length > 300) return bad(400, 'ההערה ארוכה מדי (עד 300 תווים)');
+    corr = await db.AttendanceCorrection.create({
+      attendance_record_id: rec.id, worker_profile_id: rec.worker_profile_id, request_id: requestId, state: 'PENDING', change_type: type, note: text,
+      original_start_at: rec.effective_start_at, original_end_at: rec.effective_end_at || null, original_status: rec.status,
+      corrected_start_at: rec.effective_start_at, corrected_end_at: rec.effective_end_at || null, corrected_status: rec.status,
+      ...actor(caller, rec.worker_profile_id, now),
+    });
+  }
+  if (corr.state !== 'APPLIED') {
+    await db.AttendanceRecord.update(rec.id, { konan_duty: konan, konan_marked_at: corr.corrected_at, konan_marked_by_name: corr.corrected_by_name });
+    await db.AttendanceCorrection.update(corr.id, { state: 'APPLIED' });
+  }
+  return { record: presentRecord(await db.AttendanceRecord.get(rec.id), now.getTime()), correction_id: corr.id };
+}
+
 // Manager direct cancel of a mistaken record. Nothing is deleted: the record becomes VOIDED and the audit keeps its values.
 export async function voidRecord(db, caller, { recordId, note = '', requestId, now = new Date() }) {
   const denied = managerOnly(caller);

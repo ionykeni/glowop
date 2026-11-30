@@ -2,7 +2,7 @@
 // No tax, pension, deductions or rounding; money keeps full precision. Anything not supported by a configured,
 // reviewed input is left uncomputed and flagged — results are never marked final.
 import { addDays, localDateOf } from './workScheduleReport.js';
-import { nightMinutes, nightRuleReady } from './payrollNight.js';
+import { konanDuties } from './payrollKonan.js';
 import { configStatus, employmentForMonth } from './employmentPolicy.js';
 import { emptyLegal } from './payrollHoursLegal.js';
 
@@ -84,23 +84,18 @@ export function preparePay(worker, arrangements, range, team, now) {
     if (date >= range.first && date < range.next) shiftDates.add(date);
   }
   for (const date of shiftDates) { const a = list.find((x) => covers(x, date)); if (a) lineFor(a).days += 1; }
-  // Night allowance: each verified session counted once, on its start date, only under a reviewed rule.
-  const sessions = new Map();
-  for (const day of worker.days) for (const r of day.rows) if (r.kind === 'verified' && r.start_at && r.end_at) sessions.set(r.id, r);
-  for (const a of list.filter((x) => x.night_shift_allowance)) {
-    if (!nightRuleReady(a)) { flags.add('NIGHT_RULE'); continue; }
-    for (const r of sessions.values()) {
-      const start = Date.parse(r.start_at), date = localDateOf(start);
-      if (!covers(a, date) || date < range.first || date >= range.next) continue;
-      if (r.overlap) { flags.add('NIGHT_OVERLAP'); continue; }
-      const l = lineFor(a);
-      l.night_rate = a.night_shift_allowance;
-      l.night_shifts = (l.night_shifts || 0) + (nightMinutes(start, Date.parse(r.end_at), a) >= a.night_rule_min_minutes ? 1 : 0);
-    }
+  // כוננות allowance: confirmed Konan duties × the fixed rate in effect on the duty's start date.
+  // A fixed contractual supplement, separate from statutory night-work, overtime and weekly-rest classification.
+  for (const date of konanDuties(worker, range).keys()) {
+    const a = list.find((x) => covers(x, date));
+    if (!a) continue;
+    const l = lineFor(a);
+    l.night_shifts = (l.night_shifts || 0) + 1;
+    if (!a.night_shift_allowance) flags.add('KONAN_RATE');
   }
   for (const l of lines.values()) {
     if (configStatus(l.a) === 'REQUIRES_REVIEW') flags.add('ARRANGEMENT_REVIEW');
-    if (l.a.night_shift_allowance && nightRuleReady(l.a)) { l.night_shifts ||= 0; l.night_allowance = l.night_shifts * l.a.night_shift_allowance; }
+    if (l.a.night_shift_allowance) { l.night_shifts ||= 0; l.night_rate = l.a.night_shift_allowance; l.night_allowance = l.night_shifts * l.a.night_shift_allowance; }
     priceLine(l, l.a, range, flags);
     delete l.a;
   }

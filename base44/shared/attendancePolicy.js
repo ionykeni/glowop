@@ -45,6 +45,7 @@ export function presentRecord(r, nowMs) {
     needs_review: shown === 'NEEDS_REVIEW', was_auto_closed: !!r.was_auto_closed, is_corrected: !!r.is_corrected,
     correction_count: r.correction_count || 0, original_clock_in_at: r.clock_in_at || null, original_clock_out_at: r.clock_out_at || null,
     last_corrected_at: r.last_corrected_at || null, last_corrected_by_name: r.last_corrected_by_name || null,
+    konan_duty: !!r.konan_duty, konan_marked_at: r.konan_marked_at || null,
   };
 }
 
