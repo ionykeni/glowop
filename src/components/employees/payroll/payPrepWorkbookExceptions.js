@@ -9,6 +9,8 @@ const PAY = {
   NO_ARRANGEMENT: 'Missing effective employment arrangement', COVERAGE_GAP: 'Employment coverage gap', MONTH_OPEN: 'Month is still open',
   MONTHLY_COMPLETENESS: 'Confirm full-month salary eligibility', MONTHLY_PRORATION: 'Monthly proration not configured', MONTHLY_DIVISOR: 'Missing reviewed monthly divisor',
   MONTHLY_REST: 'Review monthly weekly-rest premiums', GLOBAL_COMPONENT_REVIEW: 'Global overtime component not reviewed', GLOBAL_OVERTIME: 'Reconcile actual overtime with global component',
+  GLOBAL_REST: 'Weekly-rest work not covered by global component', GLOBAL_COVERAGE_MISSING: 'Global component covered hours not documented',
+  GLOBAL_HOURS_EXCEEDED: 'Actual overtime exceeds hours covered by global component', GLOBAL_DIFFERENCE: 'Overtime value exceeds unreviewed global component',
   DAILY_DEFINITION: 'Daily-paid eligibility rule not configured', DAILY_OVERTIME: 'Review overtime for daily-paid work', NIGHT_RULE: 'Contractual night rule not reviewed', KONAN_RATE: 'Konan duties marked without a configured Konan rate',
   NIGHT_OVERLAP: 'Overlapping sessions affect night allowance', ARRANGEMENT_REVIEW: 'Employment arrangement not fully reviewed',
   PREMIUM_UNKNOWN: 'Hours with no verified premium calculation', NOT_VERIFIED: 'Unverified attendance or open correction', UNRESOLVED_HOURS: 'Unclassified verified hours',

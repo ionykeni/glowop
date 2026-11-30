@@ -1,6 +1,7 @@
 import { COMPENSATION_LABELS } from "@/lib/employmentLabels";
 import { decimalText, duration } from "@/components/attendance/payrollPresentation";
 import { PAY_FLAGS, money, unpricedText } from "./payPrepLabels";
+import GlobalOvertimeCheck from "./GlobalOvertimeCheck";
 
 const td = "whitespace-nowrap px-2.5 py-2 tabular-nums";
 const H = ({ ms }) => <><bdi dir="ltr">{duration(ms)}</bdi><small className="block text-[11px] text-muted-foreground">{decimalText(ms)}</small></>;
@@ -23,7 +24,8 @@ export default function PayPrepRow({ p }) {
       <td className={`${td} font-semibold`}>{p.total_pay == null ? <span className="text-xs font-normal text-muted-foreground">לא נקבע</span> : money(p.total_pay)}</td>
       <td className="px-2.5 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${p.complete ? "bg-sage text-sage-foreground" : "bg-amber-50 text-amber-800"}`}>{p.complete ? "ללא חוסרים ידועים" : "טיוטה"}</span></td>
     </tr>
-    {(p.unpriced.length > 0 || other.length > 0) && <tr><td colSpan={16} className="space-y-0.5 px-2.5 pb-2 text-xs">
+    {(p.unpriced.length > 0 || other.length > 0 || p.global_component != null) && <tr><td colSpan={16} className="space-y-1 px-2.5 pb-2 text-xs">
+      <GlobalOvertimeCheck p={p} />
       {p.unpriced.length > 0 && <p className="text-amber-900"><b>לא תומחר: </b>{unpricedText(p.unpriced)}</p>}
       {other.length > 0 && <p className="text-muted-foreground">{other.map((f) => PAY_FLAGS[f] || f).join(" · ")}</p>}
     </td></tr>}

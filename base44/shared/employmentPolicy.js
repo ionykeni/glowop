@@ -33,6 +33,12 @@ export function validateArrangement(input) {
   if (a.compensation_type === 'DAILY') out.daily_work_definition = text(a.daily_work_definition, 300);
   if (a.compensation_type === 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT') {
     out.global_overtime_review_status = GLOBAL_REVIEW.includes(a.global_overtime_review_status) ? a.global_overtime_review_status : 'REQUIRES_REVIEW';
+    // Documented monthly overtime hours the fixed component covers. Optional, never defaulted (empty = not documented).
+    const covered = a.global_overtime_covered_hours;
+    if (covered != null && covered !== '') {
+      if (!Number.isFinite(covered) || covered <= 0 || covered > 400) return fail('מספר השעות הנוספות שהרכיב הגלובלי מכסה אינו תקין');
+      out.global_overtime_covered_hours = covered;
+    }
   }
   // Advanced legal settings are optional in the simplified form. Anything left empty is stored as an explicit
   // "requires review" (never a guessed default), and the arrangement stays flagged until it is reviewed.

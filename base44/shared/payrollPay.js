@@ -44,17 +44,40 @@ function priceLine(l, a, range, flags) {
     const full = a.effective_from <= range.first && (!a.effective_through || a.effective_through >= addDays(range.next, -1));
     if (full) { l.base_pay = a.monthly_salary; flags.add('MONTHLY_COMPLETENESS'); }
     else miss('MONTHLY_PRORATION');
-    if (type === 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT') {
-      if (full && a.global_overtime_review_status === 'DOCUMENTED_AND_REVIEWED') l.global_overtime_pay = a.global_overtime_amount;
-      else if (full) miss('GLOBAL_COMPONENT_REVIEW');
-      if (sum(ms, [...OVERTIME, ...REST])) miss('GLOBAL_OVERTIME', sum(ms, [...OVERTIME, ...REST]));
-    } else if (sum(ms, OVERTIME)) {
+    if (type === 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT') reconcileGlobal(l, a, full, miss, flags);
+    else if (sum(ms, OVERTIME)) {
       if (a.monthly_hours_divisor) for (const k of OVERTIME) premium(k, RATES[k], a.monthly_salary / a.monthly_hours_divisor);
       else miss('MONTHLY_DIVISOR', sum(ms, OVERTIME));
     }
     if (type === 'MONTHLY' && sum(ms, REST)) miss('MONTHLY_REST', sum(ms, REST));
     if (unknown) miss('PREMIUM_UNKNOWN', unknown);
   }
+}
+
+// Global overtime: the fixed component is a contractual monthly payment (paid once, not per hour). It is compared
+// with the value of the overtime actually worked; only a shortfall (actual value > component) is added as a
+// difference. Coverage is never assumed: undocumented covered hours, hours beyond them and weekly-rest work are flagged.
+function reconcileGlobal(l, a, full, miss, flags) {
+  const ms = l.ms, ot = sum(ms, OVERTIME), rest = sum(ms, REST), reviewed = a.global_overtime_review_status === 'DOCUMENTED_AND_REVIEWED';
+  l.global_component = a.global_overtime_amount;
+  l.contract_total = a.monthly_salary + a.global_overtime_amount;
+  if (full && reviewed) l.global_overtime_pay = a.global_overtime_amount;
+  else if (full) miss('GLOBAL_COMPONENT_REVIEW');
+  if (rest) miss('GLOBAL_REST', rest);
+  if (!ot) return;
+  const covered = a.global_overtime_covered_hours ?? null;
+  if (covered == null) flags.add('GLOBAL_COVERAGE_MISSING');
+  else if (hrs(ot) > covered) flags.add('GLOBAL_HOURS_EXCEEDED');
+  if (!a.monthly_hours_divisor) { miss('MONTHLY_DIVISOR', ot); return; }
+  const rate = a.monthly_salary / a.monthly_hours_divisor;
+  const value = OVERTIME.reduce((n, k) => n + hrs(ms[k]) * rate * RATES[k], 0);
+  const difference = Math.max(0, value - a.global_overtime_amount);
+  l.global_check = { overtime_ms: ot, covered_hours: covered, hourly_rate: rate, actual_value: value, component: a.global_overtime_amount, difference };
+  // The difference is only added when the component itself is reviewed and paid in full this month.
+  if (difference && full && reviewed) {
+    l.premium_pay += difference;
+    l.premium_components.push({ key: 'global_difference', ms: ot, rate, factor: null, amount: difference });
+  } else if (difference) miss('GLOBAL_DIFFERENCE');
 }
 
 export function preparePay(worker, arrangements, range, team, now) {
@@ -114,7 +137,9 @@ export function preparePay(worker, arrangements, range, team, now) {
   const calculated = total('base_pay') + total('premium_pay') + total('night_allowance') + total('global_overtime_pay');
   return { worker_profile_id: worker.id, full_name: worker.full_name, team, lines: out, hours: worker.hours, legal: worker.legal,
     daily_shifts: total('days'), night_shifts: out.some((l) => l.night_shifts != null) ? total('night_shifts') : null, night_allowance: total('night_allowance'),
-    base_pay: out.some((l) => l.base_pay != null) ? total('base_pay') : null, global_overtime_pay: total('global_overtime_pay'), premium_pay: total('premium_pay'), calculated_pay: calculated, total_pay: complete ? calculated : null,
+    base_pay: out.some((l) => l.base_pay != null) ? total('base_pay') : null, global_overtime_pay: total('global_overtime_pay'),
+    global_component: out.some((l) => l.global_component != null) ? total('global_component') : null, contract_total: out.some((l) => l.contract_total != null) ? total('contract_total') : null,
+    global_checks: out.filter((l) => l.global_check).map((l) => l.global_check), premium_pay: total('premium_pay'), calculated_pay: calculated, total_pay: complete ? calculated : null,
     unpriced: [...out.flatMap((l) => l.unpriced), ...(uncovered ? [{ code: 'NO_ARRANGEMENT', ms: uncovered }] : [])], complete, flags: [...flags] };
 }
 

@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { COMPENSATION_LABELS, GLOBAL_REVIEW_LABELS } from "@/lib/employmentLabels";
 import FieldSelect from "./FieldSelect";
+import GlobalTotal from "./GlobalTotal";
 
 export function Money({ label, value, onChange }) {
   return (
@@ -23,8 +24,10 @@ export default function CompensationFields({ form, set }) {
       {wage && <Money label={wage[1]} value={form[wage[0]]} onChange={set(wage[0])} />}
       {type === "MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT" && <>
         <Money label="רכיב שעות נוספות גלובליות (₪) *" value={form.global_overtime_amount} onChange={set("global_overtime_amount")} />
+        <div className="space-y-1.5"><Label className="text-xs text-muted-foreground">שעות נוספות חודשיות שהרכיב מכסה (לפי ההסכם)</Label>
+          <Input type="number" inputMode="decimal" min="0" step="0.5" dir="ltr" value={form.global_overtime_covered_hours} onChange={(e) => set("global_overtime_covered_hours")(e.target.value)} className="rounded-xl border-warm-line bg-card text-end" /></div>
         <FieldSelect label="בדיקת הרכיב הגלובלי" value={form.global_overtime_review_status} onChange={set("global_overtime_review_status")} options={GLOBAL_REVIEW_LABELS} />
-        <p className="rounded-xl bg-cream-deep/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground sm:col-span-2">רכיב גלובלי נשמר בנפרד מהשכר הבסיסי ואינו פוטר מכללי שעות נוספות.</p>
+        <GlobalTotal form={form} />
       </>}
     </div>
   );

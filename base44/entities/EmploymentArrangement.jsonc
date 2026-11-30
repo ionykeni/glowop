@@ -66,7 +66,11 @@
     },
     "global_overtime_amount": {
       "type": "number",
-      "description": "NIS, documented global-overtime component; MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT only"
+      "description": "NIS, documented fixed monthly global-overtime component; MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT only"
+    },
+    "global_overtime_covered_hours": {
+      "type": "number",
+      "description": "MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT only, optional: documented number of monthly overtime hours the fixed component covers. Never defaulted; empty = coverage not documented."
     },
     "global_overtime_review_status": {
       "type": "string",

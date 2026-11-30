@@ -73,6 +73,40 @@ test('global overtime is separate from monthly base and never priced without doc
   assert.deepEqual([reviewed.base_pay, reviewed.global_overtime_pay, reviewed.calculated_pay, reviewed.total_pay], [12000, 1000, 13000, null]);
 });
 
+test('global component: 14,000 + 3,000 shown as 17,000; paid once, not per overtime hour', () => {
+  const d = '2026-11-08';
+  const w = worker([rec('a', d, '08:00', '19:00')], { arrangements: [reviewed({ [d]: 480 })] }); // 2h@125% + 1h@150%
+  const terms = { compensation_type: 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT', monthly_salary: 14000, global_overtime_amount: 3000,
+    global_overtime_review_status: 'DOCUMENTED_AND_REVIEWED', monthly_hours_divisor: 182, global_overtime_covered_hours: 40 };
+  const p = pay(w, [emp('e1', terms)]);
+  assert.deepEqual([p.global_component, p.contract_total, p.base_pay, p.global_overtime_pay, p.premium_pay], [3000, 17000, 14000, 3000, 0]);
+  const c = p.global_checks[0];
+  near(c.actual_value, (2 * 1.25 + 1.5) * 14000 / 182);
+  assert.equal(c.difference, 0);
+  assert.equal(p.calculated_pay, 17000);
+  assert.ok(!p.flags.includes('GLOBAL_COVERAGE_MISSING') && !p.flags.includes('GLOBAL_HOURS_EXCEEDED'));
+});
+
+test('global component: shortfall becomes a difference; coverage gaps and weekly rest are flagged, never assumed covered', () => {
+  const days = Object.fromEntries(['08', '09', '10', '11', '12'].map((x) => [`2026-11-${x}`, 480]));
+  const w = worker(Object.keys(days).map((d, i) => rec(`o${i}`, d, '06:00', '20:00')), { arrangements: [reviewed(days)] }); // 6h OT/day
+  const terms = { compensation_type: 'MONTHLY_WITH_GLOBAL_OVERTIME_COMPONENT', monthly_salary: 14000, global_overtime_amount: 1000,
+    global_overtime_review_status: 'DOCUMENTED_AND_REVIEWED', monthly_hours_divisor: 182 };
+  const p = pay(w, [emp('e1', terms)]);
+  const c = p.global_checks[0];
+  near(c.actual_value, 5 * (2 * 1.25 + 4 * 1.5) * 14000 / 182);
+  near(p.premium_pay, c.actual_value - 1000);
+  assert.ok(p.flags.includes('GLOBAL_COVERAGE_MISSING'), 'no documented covered hours = not unlimited');
+  assert.equal(p.total_pay, null);
+  assert.ok(pay(w, [emp('e1', { ...terms, global_overtime_covered_hours: 20 })]).flags.includes('GLOBAL_HOURS_EXCEEDED'));
+  const unreviewed = pay(w, [emp('e1', { ...terms, global_overtime_review_status: 'REQUIRES_REVIEW' })]);
+  assert.equal(unreviewed.premium_pay, 0);
+  assert.ok(unreviewed.flags.includes('GLOBAL_DIFFERENCE'));
+  const sat = '2026-11-14';
+  const rest = worker([rec('s', sat, '09:00', '13:00')], { arrangements: [reviewed({ [sat]: 480 }, { special_windows: [restWindow] })] });
+  assert.ok(pay(rest, [emp('e1', terms)]).unpriced.some((u) => u.code === 'GLOBAL_REST'));
+});
+
 test('monthly overtime needs a configured divisor (never a hardcoded 182)', () => {
   const d = '2026-11-08';
   const w = worker([rec('a', d, '08:00', '19:00')], { arrangements: [reviewed({ [d]: 480 })] });
