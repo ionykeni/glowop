@@ -7,6 +7,7 @@ import { saveCorrection, voidRecord, resolveAutoClose, setKonan } from '../../sh
 import { submitRequest, cancelRequest, approveRequest, rejectRequest } from '../../shared/attendanceRequests.js';
 
 const getOr404 = (entity, id) => entity.get(id).catch((e) => (e?.status === 404 ? null : Promise.reject(e)));
+const ARCHIVED_MSG = 'הרשומה הועברה לארכיון (איפוס נתוני בדיקה) ואינה ניתנת לעריכה';
 const DECISIONS = ['cancel_request', 'approve_request', 'reject_request'];
 
 // תיקון שעות. ADMIN / SUPER_ADMIN correct directly (audited). Everyone else can only SUBMIT a request, which changes
@@ -28,6 +29,7 @@ export default async function(req) {
       if (!isId(body.record_id)) return json({ error: 'מזהה רשומה לא תקין' }, 400);
       const rec = await getOr404(db.AttendanceRecord, body.record_id);
       if (!rec) return json({ error: 'הרשומה לא נמצאה' }, 404);
+      if (rec.status === 'ARCHIVED') return json({ error: ARCHIVED_MSG }, 409);
       const args = { recordId: rec.id, mode: body.mode, endTime: body.end_time, reason: body.reason, requestId: body.request_id, now };
       return pmResult(await withLeaseLock(db, 'AttendanceLock', attendanceLockKey(rec.worker_profile_id), () => resolveAutoClose(db, caller, args)));
     }
@@ -38,6 +40,7 @@ export default async function(req) {
       if (!isId(body.record_id) || typeof body.konan !== 'boolean') return json({ error: 'בקשה לא תקינה' }, 400);
       const rec = await getOr404(db.AttendanceRecord, body.record_id);
       if (!rec) return json({ error: 'הרשומה לא נמצאה' }, 404);
+      if (rec.status === 'ARCHIVED') return json({ error: ARCHIVED_MSG }, 409);
       const args = { recordId: rec.id, konan: body.konan, note: body.note || '', requestId: body.request_id, now };
       return pmResult(await withLeaseLock(db, 'AttendanceLock', attendanceLockKey(rec.worker_profile_id), () => setKonan(db, caller, args)));
     }
@@ -59,6 +62,7 @@ export default async function(req) {
       const rec = caller.access.isManager ? await getOr404(db.AttendanceRecord, body.record_id)
         : (await db.AttendanceRecord.filter({ id: body.record_id, worker_profile_id: caller.profile.id }, 'created_date', 1))[0];
       if (!rec) return json({ error: 'הרשומה לא נמצאה' }, 404);
+      if (rec.status === 'ARCHIVED') return json({ error: ARCHIVED_MSG }, 409);
       workerId = rec.worker_profile_id;
     } else if (body.action === 'save') {
       if (caller.access.isManager && isId(body.worker_profile_id)) workerId = body.worker_profile_id;

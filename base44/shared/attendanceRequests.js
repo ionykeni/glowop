@@ -11,7 +11,17 @@ export const OPEN_STATUSES = ['PENDING', 'APPROVING'];
 const OUTDATED = 'הרשומה השתנתה מאז הגשת הבקשה — יש לדחות את הבקשה, והעובד יוכל להגיש בקשה חדשה';
 const DONE_MSG = { APPROVED: 'הבקשה כבר אושרה', REJECTED: 'הבקשה כבר נדחתה', CANCELLED: 'העובד ביטל את הבקשה', APPROVING: 'הבקשה בתהליך אישור', PENDING: 'הבקשה עדיין ממתינה' };
 const get = (db, id) => db.AttendanceCorrectionRequest.get(id);
-const getRecord = (db, id) => db.AttendanceRecord.get(id).catch((e) => (e?.status === 404 ? null : Promise.reject(e)));
+// An archived record (controlled reset) behaves as missing: requests on it can no longer be applied.
+const getRecord = (db, id) => db.AttendanceRecord.get(id).then((r) => (r?.status === 'ARCHIVED' ? null : r))
+  .catch((e) => (e?.status === 404 ? null : Promise.reject(e)));
+
+// Decided-request history linked to archived records is hidden from the normal views (kept in the archive batch).
+async function withoutArchived(db, rows) {
+  const ids = [...new Set(rows.flatMap((r) => [r.attendance_record_id, r.applied_record_id]).filter(Boolean))];
+  if (!ids.length) return rows;
+  const archived = new Set((await db.AttendanceRecord.filter({ id: { $in: ids }, status: 'ARCHIVED' }, 'id', ids.length)).map((r) => r.id));
+  return rows.filter((r) => !archived.has(r.attendance_record_id) && !archived.has(r.applied_record_id));
+}
 
 // True when the target record no longer has the values the employee saw when submitting.
 export function isOutdated(r, rec) {
@@ -164,7 +174,7 @@ export async function approveRequest(db, caller, { id, decisionKey, note = '', n
 // ── Reads ──
 export async function myRequests(db, caller) {
   if (!caller.access.canClock) return bad(403, 'אין פרופיל עובד פעיל');
-  const rows = await db.AttendanceCorrectionRequest.filter({ worker_profile_id: caller.profile.id }, '-requested_at', 50);
+  const rows = await withoutArchived(db, await db.AttendanceCorrectionRequest.filter({ worker_profile_id: caller.profile.id }, '-requested_at', 50));
   return { requests: rows.map((r) => presentRequest(r)) };
 }
 
@@ -188,6 +198,6 @@ export async function managerRequests(db, caller) {
   const byId = Object.fromEntries(recs.map((x) => [x.id, x]));
   return {
     pending: open.map((r) => presentRequest(r, r.request_type === 'ADD' ? null : byId[r.attendance_record_id] || null)),
-    recent: recent.map((r) => presentRequest(r)),
+    recent: (await withoutArchived(db, recent)).map((r) => presentRequest(r)),
   };
 }

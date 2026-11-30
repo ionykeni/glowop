@@ -34,7 +34,7 @@ export async function scanAttendanceAlerts(db, now) {
     const today = localDateOf(now);
     const firstDate = addDays(localDateOf(now - GRACE), -1);
     const [attendance, shifts] = await Promise.all([
-      all(db.AttendanceRecord, { status: { $in: ['ACTIVE', 'CLOSED', 'AUTO_CLOSED'] }, effective_start_at: { $gte: iso(now - 72 * HOUR), $lte: iso(now) } }),
+      all(db.AttendanceRecord, { status: { $in: ['ACTIVE', 'CLOSED', 'AUTO_CLOSED', 'ARCHIVED'] }, effective_start_at: { $gte: iso(now - 72 * HOUR), $lte: iso(now) } }),
       all(db.WorkShift, { status: 'PLANNED', date: { $gte: firstDate, $lte: today } }),
     ]);
     const workerIds = [...new Set([...shifts.map((s) => s.worker_id), ...attendance.map((r) => r.worker_profile_id)].filter(Boolean))];

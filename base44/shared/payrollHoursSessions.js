@@ -60,7 +60,7 @@ export function buildPayrollDays(records, requests, range, now) {
   for (const [order, r] of ordered.entries()) {
     const dates = [];
     byRecord.set(r.id, dates);
-    if (r.status === 'VOIDED') continue;
+    if (r.status === 'VOIDED' || r.status === 'ARCHIVED') continue;
     const { start, end, anchor, row } = session(r, now, targets.has(r.id) || keys.has(r.manual_request_id));
     if (row.invalid) {
       if (inContext(anchor, range)) {

@@ -50,7 +50,7 @@ export async function loadPayrollData(db, body, now) {
   const scope = workerId ? { worker_profile_id: workerId } : {};
   const lo = iso(range.lower), hi = iso(range.upper);
   const [records, requests, explicitRules, profiles, employmentRows, holidays] = await Promise.all([
-    readRows(db.AttendanceRecord, { ...scope, status: { $ne: 'VOIDED' }, $or: [
+    readRows(db.AttendanceRecord, { ...scope, status: { $nin: ['VOIDED', 'ARCHIVED'] }, $or: [
       { effective_start_at: { $gte: lo, $lt: hi } },
       { effective_start_at: { $lt: lo }, effective_end_at: { $gt: lo } },
       { status: 'ACTIVE', effective_start_at: { $lt: lo }, auto_close_due_at: { $gt: lo } },

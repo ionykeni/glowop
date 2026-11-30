@@ -95,6 +95,14 @@ export function buildAttendanceAlerts({ now, attendance, shifts, schedules, prof
     return isPersonalAttendanceOnly({ id, email }) ? null : id;
   }).filter(Boolean);
   const byWorker = new Map(), timed = new Map(), events = [];
+  // Sessions archived by a controlled reset count for nothing, except that the employee did clock in for a shift:
+  // archiving must never produce a fresh "missed clock-in" reminder.
+  const archivedPresence = new Map();
+  for (const r of attendance) {
+    if (r.status !== 'ARCHIVED' || r.pre_archive_status === 'VOIDED' || !r.worker_profile_id) continue;
+    const a = Date.parse(r.effective_start_at), b = Math.min(now, Date.parse(r.effective_end_at || r.archived_at) || now);
+    if (Number.isFinite(a) && b > a) group(archivedPresence, r.worker_profile_id, { a, b, cap: b, r });
+  }
   const today = localDateOf(now), dates = new Set([localDateOf(now - GRACE), today]);
   const published = new Set(schedules.filter((s) => s.status === 'PUBLISHED').map((s) => s.id));
   const workers = new Map(profiles.map((w) => [w.id, w]));
@@ -151,7 +159,7 @@ export function buildAttendanceAlerts({ now, attendance, shifts, schedules, prof
     for (const [index, { s, recipient, start, end }] of windows.entries()) {
       // Do not count a prior shift's closed session as early arrival for the next one.
       const early = Math.max(start - GRACE, ...windows.slice(0, index).map((x) => Math.min(start, x.end)));
-      const startSatisfied = records.some(({ a, b }) => a < end && b > early);
+      const startSatisfied = [...records, ...(archivedPresence.get(workerId) || [])].some(({ a, b }) => a < end && b > early);
       if (due(start + FIFTEEN, now) && now < end && !startSatisfied) emitShift(s, recipient, 'MISSED_CLOCK_IN', start + FIFTEEN);
       if (due(end + FIFTEEN, now) && records.some(({ a, r, cap }) => a < end && cap > now && r.status === 'ACTIVE')) {
         emitShift(s, recipient, 'ACTIVE_AFTER_SHIFT_END', end + FIFTEEN);

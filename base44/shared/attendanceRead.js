@@ -19,6 +19,7 @@ async function recordsInRange(db, startDate, endDate, extra, now) {
   const from = localToUtcMs(startDate), to = localToUtcMs(addDays(endDate, 1));
   const rows = await db.AttendanceRecord.filter({ ...extra, effective_start_at: { $gte: new Date(from - DAY).toISOString(), $lt: new Date(to).toISOString() } }, 'effective_start_at', LIMIT);
   const inRange = rows.filter((r) => {
+    if (r.status === 'ARCHIVED') return false; // removed by a controlled reset: never shown or counted
     const end = r.status === 'ACTIVE' ? Math.min(now, Date.parse(r.auto_close_due_at)) : Date.parse(r.effective_end_at || r.effective_start_at);
     return Date.parse(r.effective_start_at) < to && Math.max(end, Date.parse(r.effective_start_at) + 1) > from;
   });

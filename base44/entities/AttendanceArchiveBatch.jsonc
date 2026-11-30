@@ -1,0 +1,117 @@
+{
+  "name": "AttendanceArchiveBatch",
+  "type": "object",
+  "description": "Recoverable audit record of one controlled attendance reset. Holds the exact approved record ids and a full snapshot of the records, their corrections and correction requests before archiving. Backend-only.",
+  "properties": {
+    "request_key": {
+      "type": "string",
+      "description": "Client UUID of the archive request (idempotency)"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "APPLIED",
+        "RESTORED"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "gray"
+      ],
+      "default": "PENDING"
+    },
+    "record_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Exact approved AttendanceRecord ids"
+    },
+    "record_count": {
+      "type": "number"
+    },
+    "active_record_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Records that were open clock-ins when archived (explicitly confirmed)"
+    },
+    "active_confirmed": {
+      "type": "boolean",
+      "default": false
+    },
+    "fingerprint": {
+      "type": "string",
+      "description": "Hash of the previewed records; apply is refused if the records changed since the preview"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "summary_json": {
+      "type": "string",
+      "description": "Per-employee counts and minutes at archive time"
+    },
+    "snapshot_json": {
+      "type": "string",
+      "description": "Full copy of the records, linked AttendanceCorrection rows and AttendanceCorrectionRequest rows before archiving"
+    },
+    "archived_by_internal_user_id": {
+      "type": "string"
+    },
+    "archived_by_name": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "applied_at": {
+      "type": "string"
+    },
+    "restore_request_key": {
+      "type": "string"
+    },
+    "restore_reason": {
+      "type": "string"
+    },
+    "restored_at": {
+      "type": "string"
+    },
+    "restored_by_internal_user_id": {
+      "type": "string"
+    },
+    "restored_by_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "request_key",
+    "state",
+    "record_ids",
+    "archived_by_internal_user_id",
+    "created_at"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "backend_only"
+      }
+    }
+  }
+}

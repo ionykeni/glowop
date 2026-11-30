@@ -19,6 +19,15 @@ const events = (time, extra = {}) => buildAttendanceAlerts({ now: t(time), atten
 const kinds = (list) => list.map((e) => e.event_type);
 const nine = (list) => list.filter((e) => e.event_type === 'NINE_HOURS');
 
+test('a session archived by a controlled reset never produces a new missed-clock-in reminder, nor any other alert', () => {
+  assert.deepEqual(kinds(events('09:20')), ['MISSED_CLOCK_IN'], 'control');
+  const archived = session('08:00', null, { status: 'ARCHIVED', pre_archive_status: 'ACTIVE', archived_at: iso(t('09:00')) });
+  assert.deepEqual(kinds(events('09:20', { attendance: [archived] })), []);
+  assert.deepEqual(kinds(events('17:30', { attendance: [archived] })), [], 'no nine-hours / active-after-end from an archived session');
+  const archivedVoid = session('08:00', '09:00', { status: 'ARCHIVED', pre_archive_status: 'VOIDED' });
+  assert.deepEqual(kinds(events('09:20', { attendance: [archivedVoid] })), ['MISSED_CLOCK_IN'], 'a voided session never counted as presence');
+});
+
 test('nine hours: one active session and both exact recipient IDs; no duplicate account guessing', () => {
   assert.equal(nine(events('16:59', { attendance: [session('08:00')] })).length, 0);
   assert.deepEqual(nine(events('17:00', { attendance: [session('08:00')] })).map((x) => x.recipient_user_id), ['mgr1', 'mgr2']);

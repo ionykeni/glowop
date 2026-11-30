@@ -33,7 +33,7 @@ function subtract(a, b, cover) {
 function sessionsOf(records, nowMs) {
   const out = [];
   let cursor = -Infinity;
-  const sorted = records.filter((r) => r.status !== 'VOIDED').sort((a, b) => a.effective_start_at.localeCompare(b.effective_start_at));
+  const sorted = records.filter((r) => r.status !== 'VOIDED' && r.status !== 'ARCHIVED').sort((a, b) => a.effective_start_at.localeCompare(b.effective_start_at));
   for (const r of sorted) {
     const s = Date.parse(r.effective_start_at), e = effectiveEndMs(r, nowMs);
     if (!e) continue;

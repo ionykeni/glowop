@@ -78,7 +78,7 @@ export function checkInterval(startIso, endIso, nowMs) {
 
 // First non-voided record of the same worker whose interval intersects [startIso, endIso).
 export function findOverlap(records, startIso, endIso, excludeId) {
-  return records.find((r) => r.id !== excludeId && r.status !== 'VOIDED'
+  return records.find((r) => r.id !== excludeId && r.status !== 'VOIDED' && r.status !== 'ARCHIVED'
     && startIso < (r.status === 'ACTIVE' ? r.auto_close_due_at : r.effective_end_at) && endIso > r.effective_start_at) || null;
 }
 

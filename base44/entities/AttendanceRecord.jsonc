@@ -31,16 +31,18 @@
         "ACTIVE",
         "CLOSED",
         "AUTO_CLOSED",
-        "VOIDED"
+        "VOIDED",
+        "ARCHIVED"
       ],
       "enumColors": [
         "blue",
         "green",
         "red",
-        "gray"
+        "gray",
+        "purple"
       ],
       "default": "ACTIVE",
-      "description": "AUTO_CLOSED = system safety cutoff at 13h, not confirmed work"
+      "description": "AUTO_CLOSED = system safety cutoff at 13h, not confirmed work. ARCHIVED = removed by a controlled reset (AttendanceArchiveBatch); excluded everywhere, restorable to pre_archive_status."
     },
     "clock_in_at": {
       "type": "string",
@@ -129,6 +131,32 @@
       "type": "string"
     },
     "konan_marked_by_name": {
+      "type": "string"
+    },
+    "pre_archive_status": {
+      "type": "string",
+      "description": "Status before a controlled reset archived the record (restored on undo)"
+    },
+    "archive_batch_id": {
+      "type": "string",
+      "description": "FK to AttendanceArchiveBatch"
+    },
+    "archived_at": {
+      "type": "string"
+    },
+    "archived_by_internal_user_id": {
+      "type": "string"
+    },
+    "archived_by_name": {
+      "type": "string"
+    },
+    "archive_reason": {
+      "type": "string"
+    },
+    "restored_at": {
+      "type": "string"
+    },
+    "restored_by_name": {
       "type": "string"
     }
   },
